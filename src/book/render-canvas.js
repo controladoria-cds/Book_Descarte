@@ -256,10 +256,12 @@ const DRAW = {
       });
       y += mrh;
     });
-    cell(ctx, X, y, W[0] + W[1] + W[2], rh, 'Total Geral', { size: 12 });
-    cell(ctx, X + W[0] + W[1] + W[2], y, W[3], rh, fmt(s.totalPeso), { size: 12, bold: true });
-    cell(ctx, X + W[0] + W[1] + W[2] + W[3], y, W[4], rh, `R$ ${fmt(s.totalValor)}`, { size: 12, bold: true, align: 'right' });
-    y += rh;
+    if (s.ultima !== false) {
+      cell(ctx, X, y, W[0] + W[1] + W[2], rh, 'Total Geral', { size: 12 });
+      cell(ctx, X + W[0] + W[1] + W[2], y, W[3], rh, fmt(s.totalPeso), { size: 12, bold: true });
+      cell(ctx, X + W[0] + W[1] + W[2] + W[3], y, W[4], rh, `R$ ${fmt(s.totalValor)}`, { size: 12, bold: true, align: 'right' });
+      y += rh;
+    }
     if (s.dcpoaTexto) {
       ctx.fillStyle = '#000';
       ctx.font = f(27, 'bold');

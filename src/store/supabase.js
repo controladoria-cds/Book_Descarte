@@ -4,7 +4,6 @@ import { createClient } from '@supabase/supabase-js';
 const sb = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY);
 const bucket = () => sb.storage.from('book-assets');
 const urls = new Map(); // `${bookId}/${assetId}` -> objectURL
-const blobs = new Map();
 
 const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
 const pub = (u) => (u ? { id: u.id, email: u.email } : null);
@@ -27,13 +26,21 @@ export default {
     return rows.map((r) => ({ id: r.id, status: r.status, title: r.data?.title || r.data?.titulo || '', updatedAt: r.updated_at, data: { ...r.data, id: r.id } }));
   },
   async getBook(id) {
-    const r = ok(await sb.from('books').select('id,data').eq('id', id).maybeSingle());
-    return r ? { ...r.data, id: r.id } : null;
+    const r = ok(await sb.from('books').select('id,data,updated_at').eq('id', id).maybeSingle());
+    return r ? { ...r.data, id: r.id, _v: r.updated_at } : null; // _v: versão para detectar edição concorrente
   },
   async saveBook(book) {
     book.id ||= crypto.randomUUID();
-    book.updatedAt = new Date().toISOString();
-    ok(await sb.from('books').upsert({ id: book.id, data: book, status: book.status || 'previa', updated_at: book.updatedAt }));
+    const { _v, ...data } = book;
+    data.updatedAt = new Date().toISOString();
+    const row = { data, status: data.status || 'previa' };
+    let r;
+    if (_v) {
+      r = ok(await sb.from('books').update(row).eq('id', book.id).eq('updated_at', _v).select('updated_at'));
+      if (!r.length) throw new Error('Este book foi alterado por outra pessoa. Recarregue a página.');
+    } else r = ok(await sb.from('books').insert({ id: book.id, ...row }).select('updated_at'));
+    book.updatedAt = data.updatedAt;
+    book._v = r[0].updated_at;
     return book;
   },
   async deleteBook(id) {
@@ -49,13 +56,10 @@ export default {
       contentType: blob.type || undefined,
       metadata: { name, w, h },
     }));
-    blobs.set(`${bookId}/${assetId}`, blob);
     return assetId;
   },
   async getAssetBlob(bookId, assetId) {
-    const k = `${bookId}/${assetId}`;
-    if (!blobs.has(k)) blobs.set(k, ok(await bucket().download(k)));
-    return blobs.get(k);
+    return ok(await bucket().download(`${bookId}/${assetId}`)); // sem cache: books grandes estourariam a memória
   },
   async getAssetUrl(bookId, assetId) {
     const k = `${bookId}/${assetId}`;
@@ -67,7 +71,6 @@ export default {
     ok(await bucket().remove([`${bookId}/${assetId}`]));
   },
   _drop(k) {
-    blobs.delete(k);
     if (urls.has(k)) { URL.revokeObjectURL(urls.get(k)); urls.delete(k); }
   },
 };

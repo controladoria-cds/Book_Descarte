@@ -89,7 +89,7 @@ export async function livro(root, { go, id }) {
         title: p2.dlg ? 'Trocar o DLG' : 'Soltar a planilha do DLG', hint: 'Mesmo padrão da aba Base da memória de cálculo',
         onFiles: async ([f]) => {
           const rows = await parseDlg(f);
-          const meu = rows.filter((r) => String(r.oe) === String(p1.oe) || String(r.carga) === String(p1.carga));
+          const meu = rows.filter((r) => (p1.oe && String(r.oe) === String(p1.oe)) || (p1.carga && String(r.carga) === String(p1.carga)));
           p2.dlg = (meu.length ? meu : rows)[0];
           if (!meu.length && rows.length > 1) toast('Nenhuma linha com a OE deste book. Escolha a linha certa.', true);
           salvar();
@@ -116,6 +116,7 @@ export async function livro(root, { go, id }) {
   );
 
   // ---- slides
+  let io;
   const strip = h('div.strip');
   const big = h('div.bigpv');
   const drawSlides = () => {
@@ -126,7 +127,8 @@ export async function livro(root, { go, id }) {
       try { el.replaceChildren(await slideToCanvas(s, env, w)); } finally { env.release(); }
     };
     big.replaceChildren(h('p.muted', 'Clique num slide para ampliar.'));
-    const io = new IntersectionObserver((es) => es.forEach((e) => {
+    io?.disconnect();
+    io = new IntersectionObserver((es) => es.forEach((e) => {
       if (e.isIntersecting) { io.unobserve(e.target); render(e.target, e.target._s, 320); }
     }), { rootMargin: '200px' });
     strip.replaceChildren(...slides.map((s) => {

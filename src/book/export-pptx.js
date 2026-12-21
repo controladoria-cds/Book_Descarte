@@ -162,9 +162,9 @@ function pedidos(s, d) {
   s.addTable([
     [c('PEDIDO', { bold: true }), c('NOTA FISCAL', { bold: true }), c('MOTIVO', { bold: true }), c('PESO', { bold: true }), c('VALOR', { bold: true, colspan: 2 })],
     ...body,
-    [c('Total Geral', { colspan: 3 }), c(fmt(d.totalPeso), { bold: true, align: 'right' }), c('R$', { bold: true, align: 'left' }), c(fmt(d.totalValor), { bold: true, align: 'right' })],
-  ], { x: IN(4), y: IN(205), colW: [58, 93, 919, 88, 40, 70].map(IN), rowH: Array(rows.length + 2).fill(IN(rh)) });
-  const bottom = 205 + rh * (rows.length + 2);
+    ...(d.ultima === false ? [] : [[c('Total Geral', { colspan: 3 }), c(fmt(d.totalPeso), { bold: true, align: 'right' }), c('R$', { bold: true, align: 'left' }), c(fmt(d.totalValor), { bold: true, align: 'right' })]]),
+  ], { x: IN(4), y: IN(205), colW: [58, 93, 919, 88, 40, 70].map(IN), rowH: Array(rows.length + 1 + (d.ultima === false ? 0 : 1)).fill(IN(rh)) });
+  const bottom = 205 + rh * (rows.length + 1 + (d.ultima === false ? 0 : 1));
   let y = bottom + 30;
   if (d.dcpoaTexto) {
     s.addText(d.dcpoaTexto, { ...box(20, y, 1240, 100), ...TXT, align: 'center', valign: 'top', fontFace: TFONT, bold: true, fontSize: pt(28), color: '000000' });

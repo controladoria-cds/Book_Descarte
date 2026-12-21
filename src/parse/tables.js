@@ -9,6 +9,7 @@ export function num(v) {
   let s = String(v ?? '').replace(/[^\d,.\-]/g, '');
   if (!s) return 0;
   if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ''); // 3.349 colado sem decimais = 3349
   return Number.isFinite(+s) ? +s : 0;
 }
 

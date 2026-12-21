@@ -82,7 +82,7 @@ export function buildSlides(book) {
 
   // 12 assinaturas, 13 resumo pedidos
   out.push({ kind: 'signatures', title: '12 - Assinaturas 01° Etapa', labels: checklists.assinaturas });
-  out.push(pedidosSlide(p1));
+  out.push(...pedidosSlides(p1));
 
   // 14 carta veículo não rastreado (opcional)
   out.push(...imagens('14 - carta de veículo não rastreado', a1.cartasVeiculo, 1));
@@ -105,17 +105,22 @@ export function buildSlides(book) {
   return out.map((s, i) => ({ ...s, page: i + 1 }));
 }
 
-function pedidosSlide(p1) {
+const POR_PAG_PED = 14; // linhas de pedido por slide
+
+function pedidosSlides(p1) {
   const rows = p1.pedidos || [];
   const peso = rows.reduce((t, r) => t + (+r.peso || 0), 0);
   const valor = rows.reduce((t, r) => t + (+r.valor || 0), 0);
-  return {
+  const pags = chunk(rows, POR_PAG_PED);
+  if (!pags.length) pags.push([]);
+  return pags.map((pg, i) => ({
     kind: 'pedidos',
     title: '13 - Resumo dos Pedidos/NF’s',
-    rows,
+    rows: pg,
+    ultima: i === pags.length - 1, // total, DCPOA e resumo só no último slide
     totalPeso: peso,
     totalValor: valor,
-    dcpoaTexto: p1.dcpoaTexto || '',
-    resumo: p1.resumo && Object.values(p1.resumo).some((v) => +v) ? p1.resumo : null, // {liquidoFaturado, faturadoAnvisa, dcpoaSif} (números)
-  };
+    dcpoaTexto: i === pags.length - 1 ? p1.dcpoaTexto || '' : '',
+    resumo: i === pags.length - 1 && p1.resumo && Object.values(p1.resumo).some((v) => +v) ? p1.resumo : null, // {liquidoFaturado, faturadoAnvisa, dcpoaSif}
+  }));
 }

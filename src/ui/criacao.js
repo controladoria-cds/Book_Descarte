@@ -4,7 +4,7 @@ import { docField, dropzone, field } from './widgets.js';
 import { novoBook, statusDe } from '../book/model.js';
 import { SECOES_P1 } from '../book/slides.js';
 import { parseChecklistPdf, camposDoChecklist } from '../parse/pdf.js';
-import { parsePedidos, parseCombos, fmt } from '../parse/tables.js';
+import { parsePedidos, parseCombos, fmt, num } from '../parse/tables.js';
 import { store } from '../store/index.js';
 
 const DESTINOS = [
@@ -129,7 +129,7 @@ export async function criacao(root, { go }) {
       pv2.replaceChildren(prev(p1.combos, [['Combo', (r) => r.n], ['Peso combo', (r) => fmt(r.pesoCombo, 1)], ['Peso líq.', (r) => fmt(r.pesoLiq)]]) || '');
     };
     p1.resumo ||= { liquidoFaturado: 0, faturadoAnvisa: 0, dcpoaSif: 0 };
-    const num3 = (k, l) => field(l, h('input', { type: 'text', inputmode: 'decimal', value: p1.resumo[k] || '', oninput: (e) => { p1.resumo[k] = parseFloat(e.target.value.replace(/\./g, '').replace(',', '.')) || 0; } }));
+    const num3 = (k, l) => field(l, h('input', { type: 'text', inputmode: 'decimal', value: p1.resumo[k] || '', oninput: (e) => { p1.resumo[k] = num(e.target.value); } }));
     tabelas.replaceChildren(
       h('h2', '4. Pedidos e combos'),
       h('div.grid2', h('div', h('h3', 'Resumo dos pedidos/NF’s'), pedTa, pv1), h('div', h('h3', 'Pesos dos combos'), comTa, pv2)),
@@ -153,6 +153,7 @@ export async function criacao(root, { go }) {
           refs.push({ id, w: f.w, h: f.h });
         }
         p1.assets[q.destino] = [...(p1.assets[q.destino] || []), ...refs];
+        q.destino = ''; // já enviada: não duplica se o salvamento falhar e o usuário tentar de novo
       }
       fotos = [];
       book.status = statusDe(book);

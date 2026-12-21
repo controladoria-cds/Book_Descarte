@@ -14,6 +14,10 @@ async function open(file) {
 /** Cada página do PDF vira um JPEG (documentos: DCPOA, MTR, relatórios WMS...). */
 export async function renderPdfPages(file, onProgress = () => {}) {
   const pdf = await open(file);
+  try { return await renderPaginas(pdf, onProgress); } finally { await pdf.loadingTask?.destroy?.(); }
+}
+
+async function renderPaginas(pdf, onProgress) {
   const out = [];
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
@@ -45,6 +49,7 @@ export async function compressImage(file) {
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, c.width, c.height);
   ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
   return { blob: await toBlob(c), w: c.width, h: c.height };
 }
 
@@ -115,7 +120,7 @@ async function imageToBlob(img) {
 function fingerprint(img) {
   const d = img.data;
   if (img.ref) return `${img.width}x${img.height}:ref${img.ref}`; // objeto do PDF (xref): igual entre páginas
-  if (!d) return `${img.width}x${img.height}:${img.dataLen || ''}`;
+  if (!d) return Symbol('sem-ref'); // sem identificador confiável: não deduplica
   let h = 0;
   const step = Math.max(1, Math.floor(d.length / 4096));
   for (let i = 0; i < d.length; i += step) h = (h * 31 + d[i]) | 0;
@@ -128,6 +133,10 @@ function fingerprint(img) {
  */
 export async function parseChecklistPdf(file, onProgress = () => {}) {
   const pdf = await open(file);
+  try { return await lerChecklist(pdf, onProgress); } finally { await pdf.loadingTask?.destroy?.(); }
+}
+
+async function lerChecklist(pdf, onProgress) {
   const lines = [];
   const imgs = [];
   const seen = new Set();
