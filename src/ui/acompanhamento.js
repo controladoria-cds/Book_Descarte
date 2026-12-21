@@ -1,0 +1,52 @@
+// Aba Acompanhamento: banco de books com filtro e progresso da parte 2.
+import { h, icon } from './dom.js';
+import { store } from '../store/index.js';
+import { progressoP2, STATUS_TXT } from '../book/model.js';
+
+const FILTROS = [['todos', 'Todos'], ['aguardando', 'Aguardando parte 2'], ['completo', 'Completos']];
+const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+export async function acompanhamento(root, { go }) {
+  root.replaceChildren(h('p.muted', 'Carregando…'));
+  const livros = (await store.listBooks()).map((l) => l.data || l).filter((b) => b.part1);
+  let filtro = 'todos';
+  let busca = '';
+
+  const tabela = h('div');
+  const barra = h('div.bar',
+    h('div.seg', FILTROS.map(([v, t]) => h('button', { type: 'button', 'aria-pressed': v === filtro, onclick: (e) => {
+      filtro = v;
+      barra.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-pressed', b === e.currentTarget));
+      draw();
+    } }, `${t} `, h('span.count', String(v === 'todos' ? livros.length : livros.filter((b) => b.status === v).length))))),
+    h('input.search', { type: 'search', placeholder: 'Buscar por OE, filial, conferente…', 'aria-label': 'Buscar', oninput: (e) => { busca = norm(e.target.value); draw(); } }),
+  );
+
+  function draw() {
+    const rows = livros
+      .filter((b) => filtro === 'todos' || b.status === filtro)
+      .filter((b) => !busca || norm(`${b.part1.oe} ${b.part1.cd} ${b.part1.filial} ${b.part1.conferente} ${b.part1.data}`).includes(busca))
+      .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    if (!rows.length) {
+      tabela.replaceChildren(h('div.empty',
+        h('p', livros.length ? 'Nenhum book com esse filtro.' : 'Nenhum book ainda.'),
+        livros.length ? null : h('button.btn.primary', { type: 'button', onclick: () => go('#/criacao') }, icon('plus'), 'Criar o primeiro book')));
+      return;
+    }
+    tabela.replaceChildren(h('table.tbl',
+      h('thead', h('tr', ['CD / Filial', 'OE', 'Data', 'Situação', 'Parte 2', 'Atualizado'].map((t) => h('th', t)))),
+      h('tbody', rows.map((b) => {
+        const p = progressoP2(b);
+        return h('tr.click', { tabindex: 0, onclick: () => go(`#/livro/${b.id}`), onkeydown: (e) => e.key === 'Enter' && go(`#/livro/${b.id}`) },
+          h('td', h('strong', `${b.part1.cd} · ${b.part1.filial}`)),
+          h('td.num', b.part1.oe),
+          h('td.num', b.part1.data),
+          h('td', b.status === 'completo' ? h('span.ok', icon('check', 15), STATUS_TXT.completo) : STATUS_TXT[b.status] || b.status),
+          h('td', h('div.prog', h('progress', { max: p.total, value: p.feitos }), h('span.num', `${p.feitos}/${p.total}`))),
+          h('td.num.muted', b.updatedAt ? new Date(b.updatedAt).toLocaleDateString('pt-BR') : ''));
+      }))));
+  }
+
+  root.replaceChildren(h('div.page-h', h('h1', 'Books de descarte'), h('button.btn.primary', { type: 'button', onclick: () => go('#/criacao') }, icon('plus'), 'Novo book')), barra, tabela);
+  draw();
+}

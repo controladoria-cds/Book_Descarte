@@ -1,0 +1,57 @@
+import './style.css';
+import { h } from './ui/dom.js';
+import { store } from './store/index.js';
+import { acompanhamento } from './ui/acompanhamento.js';
+import { criacao } from './ui/criacao.js';
+import { livro } from './ui/livro.js';
+
+const app = document.getElementById('app');
+const go = (hash) => { location.hash = hash; };
+const ROTAS = [['#/acompanhamento', 'Acompanhamento'], ['#/criacao', 'Criação']];
+
+function login() {
+  const msg = h('p.err', { role: 'alert' });
+  const email = h('input', { type: 'email', required: true, autocomplete: 'username' });
+  const senha = h('input', { type: 'password', required: true, autocomplete: 'current-password' });
+  app.replaceChildren(h('main.login',
+    h('h1', 'Book de Descarte'),
+    h('form', {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        msg.textContent = '';
+        try { await store.signIn(email.value, senha.value); start(); } catch (err) { msg.textContent = err.message; }
+      },
+    }, h('label.fld', h('span', 'E-mail'), email), h('label.fld', h('span', 'Senha'), senha), msg, h('button.btn.primary.big', { type: 'submit' }, 'Entrar')),
+  ));
+}
+
+async function render() {
+  const [, rota = 'acompanhamento', id] = location.hash.split('/');
+  const base = `#/${rota}`;
+  const user = await store.getUser();
+  const view = h('main.view', { id: 'main' });
+  app.replaceChildren(
+    h('a.skip', { href: '#main' }, 'Ir para o conteúdo'),
+    h('header.top',
+      h('span.brand', 'Book de Descarte'),
+      h('nav', ROTAS.map(([hash, t]) => h('a', { href: hash, 'aria-current': base === hash || (rota === 'livro' && hash === ROTAS[0][0]) ? 'page' : null }, t))),
+      h('div.who', store.mode === 'local' ? h('span.muted', 'Modo local: books só neste navegador') : [h('span.muted', user?.email), h('button.link', { type: 'button', onclick: async () => { await store.signOut(); render(); } }, 'Sair')]),
+    ),
+    view,
+  );
+  try {
+    if (rota === 'criacao') await criacao(view, { go });
+    else if (rota === 'livro' && id) await livro(view, { go, id });
+    else await acompanhamento(view, { go });
+  } catch (e) {
+    console.error(e);
+    view.replaceChildren(h('p.err', `Erro: ${e.message || e}`));
+  }
+}
+
+async function start() {
+  if (!(await store.getUser())) return login();
+  render();
+}
+window.addEventListener('hashchange', () => store.getUser().then((u) => u && render()));
+start();

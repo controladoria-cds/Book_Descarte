@@ -1,0 +1,24 @@
+{
+  "etapa1": [
+    ["Laudo de descarte da Qualidade, quando não houver SIF no CD; (não havendo qualidade no CD o ADM e Logistica assinam o laudo)",
+     "Declaração de Produtos De Origem Animal (DCPOA) ou Declaração de Condenação de Produtos de Origem Animal quando houver SIF no CD; (Quando o SIF exigir)",
+     "Manifesto de Transporte de Resíduos e Rejeitos (MTR) em PDF, na MTR deve informar o destino do produto, descrição do que está sendo carregado (Materiais impróprios para consumo ou processamento) e o peso carregado; (controladoria ou meio ambiente responsável por fazer)",
+     "Registros fotográficos da primeira etapa do descarte, fotos nítidas do veículo na balança, veículo na DOCA, produto antes e após serem DESCARACTERIZADOS, fotos do carregamento e do veículo devidamente carregado;",
+     "Relatório SKU no WYMS tela “DLG0401001W” PDF de tudo que será descartado devidamente endereçado no local 1614;",
+     "Histórico de expedição no WYMS tela “DLG0406005W” filtrar a carga que foi criada para expedir o descarte (Simples Remessa) evidenciar os pallets da carga;"],
+    ["Registro de balança no WYMS PDF da carga que foi criada para realizar o descarte tela “DLG0501107W”;",
+     "Garantir as seguintes assinaturas, controladores de estoque físico e contábil, coordenadores logísticos e administrativos do CD, Responsável da Qualidade (Quando houver), gerência logística e administrativa já da primeira parte do BOOK;",
+     "Notas fiscais de baixa contábil ou remessa quando o descarte for uma cobrança contra o transportador;",
+     "Garantir que o veículo que está sendo utilizo dispõe de sistema de monitoramento (Rastreio) de preferência utilizar veículos da frota SEARA com RAVEX instalado ou SIL; (em casos extremos, utilizar modelo carta de veículo não rastreado)"]
+  ],
+  "etapa2": [
+    ["Declaração de descarte, Termo de Responsabilidade do destinatário;",
+     "Registros fotográficos dos produtos sendo descarregados e descartados pelo destinatário;",
+     "Documentos devidamente assinados e carimbados pelo destinatário, notas ficais, DCPOA, MTR e canhotos;",
+     "Ticket de balança do destinatário; (quando houver, porém, procurar fornecedores que atentem esse ponto mais breve possível)",
+     "Anexar a rastreabilidade de todo trajeto (chegada na origem até liberação no destino);",
+     "Garantir as seguintes assinaturas, controladores de estoque físico e contábil, coordenadores logísticos e administrativos do CD, Responsável da Qualidade, gerência logística e administrativa;",
+     "Arquivar toda a documentação do processo de descarte de forma físico logística e digital pasta controladoria (BOOK)."]
+  ],
+  "assinaturas": ["Controlador de Estoque Físico", "Controlador de Estoque Contábil", "Coordenador Logístico", "Coordenador Administrativo", "Qualidade", "Gerência Logística", "Gerência Administrativa"]
+}
