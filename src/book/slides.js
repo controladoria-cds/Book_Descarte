@@ -30,15 +30,15 @@ const POR_SLIDE = 4; // fotos por slide (retrato, lado a lado)
 const chunk = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 const ids = (v) => (v || []).map((x) => (typeof x === 'string' ? { id: x } : x));
 
-function imagens(titulo, lista, per = POR_SLIDE) {
-  return chunk(ids(lista), per).map((images) => ({ kind: 'images', title: titulo, images }));
+function imagens(titulo, lista, per = POR_SLIDE, key) {
+  return chunk(ids(lista), per).map((images) => ({ kind: 'images', title: titulo, images, key }));
 }
 function secao(s, assets, extra = {}) {
   const lista = ids(assets[s.key]);
   const titulo = `${s.n} - ${s.t}`;
-  if (lista.length) return imagens(titulo, lista, extra.per);
+  if (lista.length) return imagens(titulo, lista, extra.per, s.key);
   if (extra.skip) return [];
-  return [{ kind: 'message', title: titulo, text: s.pend || 'AGUARDANDO DOCUMENTO' }];
+  return [{ kind: 'message', title: titulo, text: s.pend || 'AGUARDANDO DOCUMENTO', key: s.key }];
 }
 
 export function buildSlides(book) {
@@ -85,7 +85,7 @@ export function buildSlides(book) {
   out.push(...pedidosSlides(p1));
 
   // 14 carta veículo não rastreado (opcional)
-  out.push(...imagens('14 - carta de veículo não rastreado', a1.cartasVeiculo, 1));
+  out.push(...imagens('14 - carta de veículo não rastreado', a1.cartasVeiculo, 1, 'cartasVeiculo'));
 
   // ---- Parte 2 ----
   const temP2 = Object.values(a2).some((v) => v && v.length) || p2.dlg;

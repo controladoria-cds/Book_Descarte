@@ -5,7 +5,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 const MAX = 1800; // lado maior das imagens guardadas
-const toBlob = (canvas, q = 0.85) => new Promise((r) => canvas.toBlob(r, 'image/jpeg', q));
+const toBlob = (canvas, q = 0.85) => new Promise((r, j) => canvas.toBlob((b) => (b ? r(b) : j(new Error('Imagem grande demais para comprimir'))), 'image/jpeg', q));
 
 async function open(file) {
   return pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;

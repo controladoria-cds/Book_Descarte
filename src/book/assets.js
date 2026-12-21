@@ -15,12 +15,12 @@ export async function addFiles(bookId, files, onProgress = () => {}) {
   return refs;
 }
 
-/** Ambiente de desenho: carrega imagens sob demanda e libera depois do slide. */
-export function makeEnv(bookId) {
+/** Ambiente de desenho (local = Map id->Blob de fotos ainda não enviadas): carrega imagens sob demanda e libera depois do slide. */
+export function makeEnv(bookId, local) {
   const open = [];
   return {
     async getImage(id) {
-      const bmp = await createImageBitmap(await store.getAssetBlob(bookId, id));
+      const bmp = await createImageBitmap(local?.get(id) || await store.getAssetBlob(bookId, id));
       open.push(bmp);
       return bmp;
     },
