@@ -242,8 +242,6 @@ body:has(.ed[open]) { overflow: hidden; }
 .ufiltro { padding: 12px 20px; border-bottom: 1px solid var(--line); }
 .uform { display: grid; gap: 14px; position: sticky; top: 16px; } .uform h2 { margin: 0; }
 .senha-l { display: flex; gap: 8px; }
-.perfis { display: grid; gap: 8px; margin: 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: .85rem; }
-.perfis dt { font-weight: 600; } .perfis dd { margin: 0; color: var(--muted); }
 .uacts { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
 .aviso { margin-bottom: 20px; border-color: var(--accent); background: var(--tint); }
 .aviso p { margin: 0 0 4px; }

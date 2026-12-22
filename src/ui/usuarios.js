@@ -7,7 +7,6 @@ import { store } from '../store/index.js';
 // sem caracteres que se confundem (0/O, 1/l/I)
 const provisoria = () => Array.from(crypto.getRandomValues(new Uint32Array(10)), (n) => 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n % 55]).join('');
 const opcoes = (atual) => Object.entries(PERFIS).map(([v, t]) => h('option', { value: v, selected: v === atual }, t));
-const DESCR = { admin: 'Faz tudo, inclusive destravar a parte 1 e criar usuários.', controladoria: 'Cria books e lança a parte 2. Não destrava a parte 1.', consultor: 'Só consulta e exporta.' };
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const iniciais = (s) => s.split(/[\s.@_-]+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('');
 function acesso(iso) {
@@ -98,8 +97,7 @@ export async function usuarios(root, { eu }) {
     u ? h('div.uacts',
       h('button.link', { type: 'button', onclick: () => confirm(`Gerar senha provisória para ${u.email}? A senha atual deixa de valer.`) && agir(async () => { const nova = provisoria(); await store.usuarios('senha', { id: u.user_id, senha: nova }); mostrarSenha(u.email, nova); }) }, 'Gerar nova senha'),
       h('button.link.perigo', { type: 'button', onclick: () => confirm(`Remover o acesso de ${u.email}?`) && agir(async () => { await store.usuarios('remover', { id: u.user_id }); editando = null; desenharPainel(); toast('Usuário removido.'); }) }, 'Remover acesso'),
-      h('button.link', { type: 'button', onclick: fechar }, 'Cancelar'))
-      : h('dl.perfis', Object.entries(DESCR).map(([v, t]) => h('div', h('dt', PERFIS[v]), h('dd', t)))));
+      h('button.link', { type: 'button', onclick: fechar }, 'Cancelar')) : null);
     painel.replaceChildren(form);
   }
 
