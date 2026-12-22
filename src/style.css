@@ -239,6 +239,7 @@ body:has(.ed[open]) { overflow: hidden; }
 .pessoa .avatar { width: 36px; height: 36px; font-size: .85rem; }
 .tbl.users td { padding: 10px 16px; vertical-align: middle; }
 .tbl.users tr.sel td { background: var(--tint); }
+.tbl.users .acoes { display: flex; gap: 16px; justify-content: flex-end; align-items: center; white-space: nowrap; }
 .ufiltro { padding: 12px 20px; border-bottom: 1px solid var(--line); }
 .uform { display: grid; gap: 14px; position: sticky; top: 16px; } .uform h2 { margin: 0; }
 .senha-l { display: flex; gap: 8px; }

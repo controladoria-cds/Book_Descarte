@@ -42,6 +42,11 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
     if (!id) return json({ erro: 'Usuário não informado.' }, 400);
+    if (acao === 'nome') {
+      if (!nome.trim()) return json({ erro: 'Informe o nome.' }, 400);
+      falha((await sb.from('membros').update({ nome: nome.trim() }).eq('user_id', id)).error);
+      return json({ ok: true });
+    }
     if (id === quem.user.id) return json({ erro: 'Você não pode alterar o próprio acesso.' }, 400);
     if (acao === 'perfil') {
       perfilOk();

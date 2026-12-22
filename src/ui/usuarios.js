@@ -38,6 +38,13 @@ export async function usuarios(root, { eu }) {
     catch (e) { toast(e.message || String(e), true); return false; }
   };
 
+  const editar = (u) => { editando = u; desenharPainel(); desenharLista(); painel.querySelector('input').focus(); };
+  const excluir = (u) => confirm(`Excluir o usuário ${u.email}? Ele perde o acesso ao site.`) && agir(async () => {
+    await store.usuarios('remover', { id: u.user_id });
+    if (editando?.user_id === u.user_id) { editando = null; desenharPainel(); }
+    toast('Usuário excluído.');
+  });
+
   function desenharLista() {
     const vis = rows
       .filter((u) => filtro === 'todos' || u.perfil === filtro)
@@ -50,8 +57,9 @@ export async function usuarios(root, { eu }) {
           h('span', h('strong', u.nome || 'Sem nome'), h('span.muted', u.email)))),
         h('td', PERFIS[u.perfil], u.trocar_senha ? h('div.muted', 'senha provisória') : null),
         h('td.muted', acesso(u.ultimo_acesso)),
-        h('td', u.user_id === eu.id ? h('span.muted', 'Você')
-          : h('button.link', { type: 'button', 'aria-label': `Editar ${u.email}`, onclick: () => { editando = u; desenharPainel(); desenharLista(); painel.querySelector('input').focus(); } }, 'Editar')))))));
+        h('td', h('div.acoes', u.user_id === eu.id ? h('span.muted', 'Você') : null,
+          h('button.link', { type: 'button', 'aria-label': `Editar ${u.email}`, onclick: () => editar(u) }, 'Editar'),
+          u.user_id === eu.id ? null : h('button.link.perigo', { type: 'button', 'aria-label': `Excluir ${u.email}`, onclick: () => excluir(u) }, 'Excluir'))))))));
   }
 
   function desenharFiltros() {
@@ -65,6 +73,7 @@ export async function usuarios(root, { eu }) {
 
   function desenharPainel() {
     const u = editando;
+    const proprio = u?.user_id === eu.id; // no próprio cadastro só o nome muda
     const nome = h('input', { type: 'text', required: true, autocomplete: 'off', value: u?.nome || '' });
     const email = h('input', { type: 'email', required: true, autocomplete: 'off', spellcheck: false });
     const perfil = h('select', opcoes(u?.perfil || 'controladoria'));
@@ -76,7 +85,7 @@ export async function usuarios(root, { eu }) {
         btn.disabled = true;
         const ok = await agir(async () => {
           if (u) {
-            await store.usuarios('perfil', { id: u.user_id, nome: nome.value.trim(), perfil: perfil.value });
+            await store.usuarios(proprio ? 'nome' : 'perfil', { id: u.user_id, nome: nome.value.trim(), perfil: perfil.value });
             editando = null;
             toast('Usuário atualizado.');
           } else {
@@ -91,12 +100,12 @@ export async function usuarios(root, { eu }) {
     u ? h('p.muted', u.email) : null,
     field('Nome', nome),
     u ? null : field('E-mail', email),
-    field('Perfil', perfil),
+    proprio ? null : field('Perfil', perfil),
     u ? null : h('label.fld', h('span', 'Senha inicial'), h('div.senha-l', senha, h('button.btn', { type: 'button', onclick: () => { senha.value = provisoria(); } }, 'Gerar'))),
     btn,
-    u ? h('div.uacts',
+    proprio ? h('div.uacts', h('button.link', { type: 'button', onclick: fechar }, 'Cancelar')) : u ? h('div.uacts',
       h('button.link', { type: 'button', onclick: () => confirm(`Gerar senha provisória para ${u.email}? A senha atual deixa de valer.`) && agir(async () => { const nova = provisoria(); await store.usuarios('senha', { id: u.user_id, senha: nova }); mostrarSenha(u.email, nova); }) }, 'Gerar nova senha'),
-      h('button.link.perigo', { type: 'button', onclick: () => confirm(`Remover o acesso de ${u.email}?`) && agir(async () => { await store.usuarios('remover', { id: u.user_id }); editando = null; desenharPainel(); toast('Usuário removido.'); }) }, 'Remover acesso'),
+      h('button.link.perigo', { type: 'button', onclick: () => excluir(u) }, 'Excluir usuário'),
       h('button.link', { type: 'button', onclick: fechar }, 'Cancelar')) : null);
     painel.replaceChildren(form);
   }
