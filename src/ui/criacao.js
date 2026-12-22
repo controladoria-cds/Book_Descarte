@@ -1,6 +1,7 @@
 // Aba Criação: monta a Parte 1 e gera a prévia. Com `id`, edita a parte 1 destravada de um book salvo.
 import { h, icon, toast } from './dom.js';
 import { docField, dropzone, field } from './widgets.js';
+import { importarJuntos } from './importar.js';
 import { novoBook, statusDe } from '../book/model.js';
 import { slidePanel } from './slidepanel.js';
 import { editorFotos } from './editor.js';
@@ -145,6 +146,17 @@ export async function criacao(root, { go, id, motivo }) {
     const D = (key, title, hint) => docField({ bookId: book.id, assets: p1.assets, key, title, hint, onChange: () => { drawFotos(); panel.update(); } });
     docs.replaceChildren(
       h('h2', '3. Documentos'),
+      importarJuntos({
+        bookId: book.id, parte: 1,
+        destinos: [['dcpoa', '02 · DCPOA'], ['laudo', '01 · Laudo de descarte'], ['mtr', '03 · MTR'], ['skuWms', '09 · SKU WMS'], ['histExpedicao', '10 · Histórico de expedição'], ['cartasVeiculo', '14 · Carta de veículo não rastreado']],
+        onImport: (novos) => {
+          for (const [k, refs] of Object.entries(novos)) A[k] = [...(A[k] || []), ...refs];
+          if (novos.dcpoa && !p1.sif) { p1.sif = true; drawForm(); } // achou DCPOA: o CD tem SIF
+          if (novos.laudo && !novos.dcpoa && p1.sif) { p1.sif = false; drawForm(); }
+          drawDocs(); panel.update();
+        },
+      }),
+      h('p.muted', 'Ou importe um por um. Fotos da balança e da doca são sempre separadas.'),
       h('div.docs',
         p1.sif ? D('dcpoa', '02 · DCPOA') : D('laudo', '01 · Laudo de descarte da Qualidade'),
         D('mtr', '03 · MTR'),

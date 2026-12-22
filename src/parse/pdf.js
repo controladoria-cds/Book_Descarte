@@ -21,21 +21,55 @@ async function renderPaginas(pdf, onProgress) {
   const out = [];
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
-    const base = page.getViewport({ scale: 1 });
-    const scale = Math.min(3, MAX / Math.max(base.width, base.height));
-    const vp = page.getViewport({ scale });
-    const c = document.createElement('canvas');
-    c.width = Math.round(vp.width);
-    c.height = Math.round(vp.height);
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, c.width, c.height);
-    await page.render({ canvasContext: ctx, viewport: vp }).promise;
-    out.push({ blob: await toBlob(c), w: c.width, h: c.height });
+    out.push(await renderPagina(page));
     page.cleanup();
     onProgress(i, pdf.numPages);
   }
   return out;
+}
+
+async function renderPagina(page) {
+  const base = page.getViewport({ scale: 1 });
+  const scale = Math.min(3, MAX / Math.max(base.width, base.height));
+  const vp = page.getViewport({ scale });
+  const c = document.createElement('canvas');
+  c.width = Math.round(vp.width);
+  c.height = Math.round(vp.height);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, c.width, c.height);
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  return { blob: await toBlob(c), w: c.width, h: c.height };
+}
+
+/** Para a importação em lote: cada página com imagem inteira, texto e fotos embutidas (sem logos repetidos). */
+export async function lerPaginas(file, onProgress = () => {}) {
+  if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) return [{ arquivo: file.name, n: 1, texto: '', fotos: [], ...(await compressImage(file)) }];
+  const pdf = await open(file);
+  try {
+    const out = [];
+    const vistas = new Map(); // impressão digital -> quantas páginas
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const texto = (await page.getTextContent()).items.map((x) => x.str).join(' ').replace(/\s+/g, ' ').trim();
+      const inteira = await renderPagina(page);
+      const fotos = [];
+      if (texto.length >= 40) { // página escaneada não tem foto separada: vale a página inteira
+        for (const im of await pageImages(page, 300)) { // fotos de laudo costumam ter ~360 px
+          if (im.width / im.height > 3 || im.height / im.width > 3) continue; // faixa de cabeçalho/rodapé
+          const jpg = await imageToBlob(im);
+          const fp = `${jpg.w}x${jpg.h}:${jpg.blob.size}`; // logo repetido gera sempre o mesmo JPEG
+          vistas.set(fp, (vistas.get(fp) || 0) + 1);
+          fotos.push({ fp, ...jpg });
+        }
+      }
+      out.push({ arquivo: file.name, n: i, texto, fotos, ...inteira });
+      page.cleanup();
+      onProgress(i, pdf.numPages);
+    }
+    out.forEach((p) => { p.fotos = p.fotos.filter((f) => vistas.get(f.fp) < 3); });
+    return out;
+  } finally { await pdf.loadingTask?.destroy?.(); }
 }
 
 /** Imagem solta -> JPEG reduzido (respeita rotação EXIF). */
@@ -79,7 +113,7 @@ async function pageLines(page) {
   return lines;
 }
 
-async function pageImages(page) {
+async function pageImages(page, min = 400) {
   const ops = await page.getOperatorList();
   const found = [];
   for (let i = 0; i < ops.fnArray.length; i++) {
@@ -92,7 +126,7 @@ async function pageImages(page) {
           st.has(arg) ? res(st.get(arg)) : st.get(arg, res);
         })
       : arg;
-    if (!img || (img.width || 0) < 400) continue; // ignora logos
+    if (!img || (img.width || 0) < min) continue; // ignora logos
     found.push(img);
   }
   return found;

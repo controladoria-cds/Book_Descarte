@@ -6,7 +6,16 @@ const bucket = () => sb.storage.from('book-assets');
 const urls = new Map(); // `${bookId}/${assetId}` -> objectURL
 
 const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
-const pub = (u) => (u ? { id: u.id, email: u.email } : null);
+let cache = null; // perfil do usuário logado
+async function pub(u) {
+  if (!u) return (cache = null);
+  if (cache?.id === u.id) return cache;
+  const { data, error } = await sb.from('membros').select('perfil,nome,trocar_senha').eq('user_id', u.id).maybeSingle();
+  // 42703 = banco ainda sem as colunas de perfil (schema.sql novo não rodado): mantém o acesso antigo; quem barra é o RLS
+  if (error && error.code !== '42703') throw new Error(error.message);
+  cache = { id: u.id, email: u.email, perfil: error ? 'admin' : data?.perfil || null, nome: data?.nome || '', trocarSenha: !!data?.trocar_senha };
+  return cache;
+}
 
 export default {
   async getUser() { const { data } = await sb.auth.getSession(); return pub(data.session?.user); },
@@ -16,12 +25,26 @@ export default {
       const txt = { invalid_credentials: 'E-mail ou senha inválidos.', email_not_confirmed: 'E-mail não confirmado. Confirme o usuário no Supabase.' };
       throw new Error(txt[error.code] || `Falha no login: ${error.message}`);
     }
+    cache = null;
     return pub(data.user);
   },
-  async signOut() { await sb.auth.signOut(); },
-  onAuth(cb) {
-    const { data } = sb.auth.onAuthStateChange((_e, s) => cb(pub(s?.user)));
-    return () => data.subscription.unsubscribe();
+  async signOut() { cache = null; await sb.auth.signOut(); },
+  async trocarSenha(atual, nova) {
+    const { data } = await sb.auth.getSession();
+    const { error: e1 } = await sb.auth.signInWithPassword({ email: data.session.user.email, password: atual });
+    if (e1) throw new Error('Senha atual incorreta.');
+    const { error } = await sb.auth.updateUser({ password: nova });
+    if (error) throw new Error(error.code === 'same_password' ? 'A nova senha precisa ser diferente da atual.' : error.message);
+    await sb.rpc('senha_trocada');
+    cache = null;
+  },
+  // ações de administrador (Edge Function supabase/functions/usuarios)
+  async usuarios(acao, dados = {}) {
+    const { data, error } = await sb.functions.invoke('usuarios', { body: { acao, ...dados } });
+    if (!error) return data;
+    const corpo = await error.context?.json?.().catch(() => null);
+    if (corpo?.erro) throw new Error(corpo.erro);
+    throw new Error('Não consegui falar com a função "usuarios" no Supabase. Publique supabase/functions/usuarios (veja supabase/README.md).');
   },
 
   async listBooks() {

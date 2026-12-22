@@ -7,3 +7,4 @@
 - `editor.js` editor de fotos em tela cheia (botão Editar)
 - `slidepanel.js` prévia ao vivo da Criação (só leitura)
 - `thumbs.js` desenho dos slides com cache e URL das fotos
+- `perfis.js`, `conta.js` (trocar senha), `usuarios.js` (só admin), `importar.js` (importação em lote).

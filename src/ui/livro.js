@@ -1,6 +1,8 @@
 // Book aberto: Parte 1 travada (só leitura) + lançamento da Parte 2 + prévia/exportação.
 import { h, icon, download, toast } from './dom.js';
 import { dropzone, docField, field } from './widgets.js';
+import { importarJuntos } from './importar.js';
+import { ehAdmin, podeEditar } from './perfis.js';
 import { store } from '../store/index.js';
 import { statusDe, STATUS_TXT, progressoP2, P2_ITENS } from '../book/model.js';
 import { SECOES_P1, buildSlides } from '../book/slides.js';
@@ -10,7 +12,8 @@ import { slideToCanvas } from '../book/render-canvas.js';
 import { makeEnv } from '../book/assets.js';
 import { exportPdf, exportPptxBook, nomeArquivo } from '../book/export.js';
 
-export async function livro(root, { go, id }) {
+export async function livro(root, { go, id, user }) {
+  const edita = podeEditar(user);
   const book = await store.getBook(id);
   if (!book) { root.replaceChildren(h('p', 'Book não encontrado.'), h('a', { href: '#/acompanhamento' }, 'Voltar')); return; }
   const p1 = book.part1;
@@ -19,14 +22,15 @@ export async function livro(root, { go, id }) {
 
   const salvo = h('span.muted.saved', '');
   let t;
+  let fila = Promise.resolve(); // um salvamento por vez: dois juntos dariam falso "alterado por outra pessoa"
   const salvar = () => {
     book.status = statusDe(book);
     clearTimeout(t);
     salvo.textContent = 'Salvando…';
-    t = setTimeout(async () => {
+    t = setTimeout(() => { fila = fila.then(async () => {
       try { await store.saveBook(book); salvo.textContent = 'Salvo'; drawHead(); drawMemorial(); drawSlides(); }
       catch (e) { toast(e.message || String(e), true); salvo.textContent = 'Erro ao salvar'; }
-    }, 400);
+    }); }, 400);
   };
 
   // ---- cabeçalho
@@ -80,7 +84,7 @@ export async function livro(root, { go, id }) {
       h('ul', e.mudancas.map((m) => h('li', m))))))) : null;
   const resumo1 = h('section.blk.locked',
     h('h2', icon('lock', 16), 'Parte 1 — travada'),
-    destravar(),
+    ehAdmin(user) ? destravar() : null,
     h('dl.kv',
       ...[['Data do carregamento', p1.data], ['Conferente', p1.conferente], ['OE', p1.oe], ['NNCs', (p1.nncs || []).join(' · ')], ['SIF', p1.sif ? 'Sim, DCPOA' : 'Não, laudo da Qualidade'],
         ['Pedidos/NF', p1.pedidos?.length ? `${p1.pedidos.length} (${fmt(p1.pedidos.reduce((t, r) => t + r.peso, 0))} kg)` : '—'], ['Combos', p1.combos?.length || '—']]
@@ -108,36 +112,50 @@ export async function livro(root, { go, id }) {
         rows.map((r, i) => h('option', { value: i, selected: r === p2.dlg || (p2.dlg && r.placa === p2.dlg.placa && r.abertura === p2.dlg.abertura) }, `${r.placa} · OE ${r.oe || r.carga} · ${fmt(r.abertura, 0)} → ${fmt(r.fechamento, 0)}`)))
       : null;
     dlgBox.replaceChildren(...[
-      h('div.doc-h', h('span.doc-t', 'DLG de pesagem (DLG0501107W)'), p2.dlg ? h('span.doc-n', icon('check', 14), `${p2.dlg.placa} · OE ${p2.dlg.oe || p2.dlg.carga}`) : h('span.doc-n.off', 'pendente')),
+      h('div.doc-h', h('span.doc-t', 'DLG de pesagem (DLG0501107W)'), p2.dlg ? h('span.doc-n', h('span.placa', p2.dlg.placa), `OE ${p2.dlg.oe || p2.dlg.carga}`) : h('span.doc-n.off', 'pendente')),
       dropzone({
         compact: true, accept: '.xlsx,.xls,.csv', multiple: false,
         title: p2.dlg ? 'Trocar o DLG' : 'Soltar a planilha do DLG', hint: 'Mesmo padrão da aba Base da memória de cálculo',
-        onFiles: async ([f]) => {
-          const rows = await parseDlg(f);
-          const meu = rows.filter((r) => (p1.oe && String(r.oe) === String(p1.oe)) || (p1.carga && String(r.carga) === String(p1.carga)));
-          p2.dlg = (meu.length ? meu : rows)[0];
-          if (!meu.length && rows.length > 1) toast('Nenhuma linha com a OE deste book. Escolha a linha certa.', true);
-          salvar();
-          drawDlg(meu.length > 1 ? meu : rows);
-        },
+        onFiles: async ([f]) => escolheDlg(await parseDlg(f)),
       }),
       escolha,
-    ].filter(Boolean));
+    ].filter((x, i) => x && (edita || i === 0)));
   };
-  const D2 = (key, title, hint, assets = p2.assets) => docField({ bookId: book.id, assets, key, title, hint, onChange: salvar });
+  const D2 = (key, title, hint, assets = p2.assets, semLimpar) => docField({ bookId: book.id, assets, key, title, hint, onChange: salvar, locked: !edita, semLimpar });
+  const escolheDlg = (rows) => { // uma ou várias linhas: fica a da OE/carga deste book
+    const meu = rows.filter((r) => (p1.oe && String(r.oe) === String(p1.oe)) || (p1.carga && String(r.carga) === String(p1.carga)));
+    p2.dlg = (meu.length ? meu : rows)[0];
+    if (!meu.length && rows.length > 1) toast('Nenhuma linha com a OE deste book. Escolha a linha certa.', true);
+    salvar();
+    drawDlg(meu.length > 1 ? meu : rows);
+  };
   const nums = () => {
-    const mk = (k, label) => field(label, h('input', { type: 'text', value: p2[k] || '', oninput: (e) => { p2[k] = e.target.value; p2.legendaTicket = `MTR Nº ${p2.mtrNum || '—'} O CERTIFICADO DE DESTINAÇÃO FINAL Nº ${p2.certNum || '—'} É AJUSTADO A QUANTIDADE CONFORME O PESO LIQUIDO DA CARGA NA BALANÇA DO ATERRO. SOMANDO OS PESOS BRUTO DOS COMBOS.`; salvar(); } }));
+    const mk = (k, label) => field(label, h('input', { type: 'text', value: p2[k] || '', disabled: !edita, oninput: (e) => { p2[k] = e.target.value; p2.legendaTicket = `MTR Nº ${p2.mtrNum || '—'} O CERTIFICADO DE DESTINAÇÃO FINAL Nº ${p2.certNum || '—'} É AJUSTADO A QUANTIDADE CONFORME O PESO LIQUIDO DA CARGA NA BALANÇA DO ATERRO. SOMANDO OS PESOS BRUTO DOS COMBOS.`; salvar(); } }));
     return h('div.grid', mk('mtrNum', 'MTR nº (legenda do ticket)'), mk('certNum', 'Certificado de destinação nº'));
   };
   const faltaPend = ['veiculoBalanca', 'histExpedicao'].filter((k) => !(p1.assets[k] || []).length);
+  const docs2 = h('div.docs');
+  const drawDocs2 = () => docs2.replaceChildren(dlgBox, D2('certificado', 'Certificado de destinação final'), D2('fotosDestino', 'Fotos no destino final'), D2('docsAssinados', 'Documentos assinados (DCPOA, NF…)'),
+    D2('ticket', 'Ticket de pesagem do destinatário'), D2('rastreabilidade', 'Rastreabilidade do trajeto'));
+  drawDocs2();
+  const juntos = edita ? importarJuntos({
+    bookId: book.id, parte: 2,
+    destinos: [['docsAssinados', 'Documentos assinados'], ['certificado', 'Certificado de destinação'], ['fotosDestino', 'Fotos no destino'], ['ticket', 'Ticket de pesagem'], ['rastreabilidade', 'Rastreabilidade']],
+    onDlg: async (f) => escolheDlg(await parseDlg(f)),
+    onImport: (novos) => {
+      for (const [k, refs] of Object.entries(novos)) p2.assets[k] = [...(p2.assets[k] || []), ...refs];
+      drawDocs2(); salvar();
+    },
+  }) : h('p.muted', 'Seu perfil é só de consulta.');
   const parte2 = h('section.blk',
     h('h2', 'Parte 2 — documentos pós-descarte'),
-    h('div.docs', dlgBox, D2('certificado', 'Certificado de destinação final'), D2('fotosDestino', 'Fotos no destino final'), D2('docsAssinados', 'Documentos assinados pelo destinatário'),
-      D2('ticket', 'Ticket de pesagem do destinatário'), D2('rastreabilidade', 'Rastreabilidade do trajeto')),
+    juntos,
+    edita ? h('p.muted', 'Ou importe um por um.') : null,
+    docs2,
     nums(),
     memo,
-    faltaPend.length ? h('div', h('h3', 'Pendências do carregamento (slides “aguardando”)'),
-      h('div.docs', faltaPend.map((k) => D2(k, SECOES_P1.find((s) => s.key === k).t, 'Só preenche o espaço vazio; o resto da parte 1 não muda', p1.assets)))) : null,
+    faltaPend.length && edita ? h('div', h('h3', 'Pendências do carregamento (slides “aguardando”)'),
+      h('div.docs', faltaPend.map((k) => D2(k, SECOES_P1.find((s) => s.key === k).t, 'Só preenche o espaço vazio; o resto da parte 1 não muda', p1.assets, true)))) : null,
   );
 
   // ---- slides

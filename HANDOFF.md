@@ -1,8 +1,9 @@
 # HANDOFF
-- Site: https://controladoria-cds.github.io/Book_Descarte/ (push na main publica; modo local; Supabase adiado).
-- 2026-12-22: editor de fotos em tela cheia (botão "Editar" na Criação) em `src/ui/editor.js`; prévia lateral virou só leitura. Composição por slide = `ref.g`, lida por `grupos()` em `src/book/slides.js`.
-- Parte 1 destravável no book (motivo obrigatório, `book.historico`, diff em `src/book/historico.js`; rota `#/editar/:id`).
-- Supabase: falta o usuário criar o projeto, rodar `supabase/schema.sql` e pôr os 2 secrets no GitHub (o SQL do histórico nunca rodou).
-- Testes: `../e2e/e2e4.mjs` (editor + export), `e2e5.mjs` (destravar + logos), `e2e3.mjs`; Edge headless na porta 9336 (`msedge --headless=new --no-first-run --remote-debugging-port=9336 --user-data-dir=<tmp>`).
-- Dev: `node node_modules/vite/bin/vite.js --port 5173`. Push: `git -c http.proxyAuthMethod=negotiate push origin HEAD:main`.
+- Site: https://controladoria-cds.github.io/Book_Descarte/ (push na main publica; Supabase ligado, login ok).
+- 2026-12-22: menu em trilho abre/fecha, visual Barlow/papel quente, perfis admin/controladoria/consultor, Usuários, trocar senha.
+- Importar em lote (partes 1 e 2): `src/ui/importar.js` + `src/parse/{classify,ocr}.js`; OCR servido pelo site (`public/tessdata`).
+- Falta o usuário: rodar `supabase/schema.sql` de novo e publicar a Edge Function `usuarios` (`supabase/README.md`). Nada testado contra Supabase real.
+- Falta: conferir gravação de book no Supabase e desligar cadastro público.
+- Testes: `../e2e/e2e6.mjs` (menu, perfis, importação), `shot.mjs` (telas); Edge headless 9336 com `--disable-extensions`.
+- Dev: `preview_start book-dev`. Push: `git -c http.proxyAuthMethod=negotiate push origin HEAD:main`.
 - Não matar Edge do usuário. Saída >8KB: arquivo + Read com limit. Sem rm -rf.

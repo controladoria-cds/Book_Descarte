@@ -11,7 +11,10 @@ const bk = (id) => `book:${id}`;
 const ak = (b, a) => `asset:${b}/${a}`;
 
 export default {
-  async getUser() { return user; },
+  // modo local não tem segurança: o perfil pode ser simulado (testes) em localStorage.perfilLocal
+  async getUser() { return { ...user, perfil: localStorage.getItem('perfilLocal') || 'admin' }; },
+  async trocarSenha() { throw new Error('Modo local não tem senha.'); },
+  async usuarios() { throw new Error('Usuários só existem com o Supabase ligado.'); },
   async signIn() { listeners.forEach((cb) => cb(user)); return user; },
   async signOut() { listeners.forEach((cb) => cb(user)); },
   onAuth(cb) { listeners.add(cb); return () => listeners.delete(cb); },

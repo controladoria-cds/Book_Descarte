@@ -1,12 +1,14 @@
 // Aba Acompanhamento: banco de books com filtro e progresso da parte 2.
 import { h, icon } from './dom.js';
 import { store } from '../store/index.js';
+import { podeEditar } from './perfis.js';
 import { progressoP2, STATUS_TXT } from '../book/model.js';
 
 const FILTROS = [['todos', 'Todos'], ['aguardando', 'Aguardando parte 2'], ['completo', 'Completos']];
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-export async function acompanhamento(root, { go }) {
+export async function acompanhamento(root, { go, user }) {
+  const cria = podeEditar(user);
   root.replaceChildren(h('p.muted', 'Carregando…'));
   const livros = (await store.listBooks()).map((l) => l.data || l).filter((b) => b.part1);
   let filtro = 'todos';
@@ -14,7 +16,7 @@ export async function acompanhamento(root, { go }) {
 
   const tabela = h('div');
   const barra = h('div.bar',
-    h('div.seg', FILTROS.map(([v, t]) => h('button', { type: 'button', 'aria-pressed': v === filtro, onclick: (e) => {
+    h('div.seg', FILTROS.map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(v === filtro), onclick: (e) => {
       filtro = v;
       barra.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-pressed', b === e.currentTarget));
       draw();
@@ -30,7 +32,7 @@ export async function acompanhamento(root, { go }) {
     if (!rows.length) {
       tabela.replaceChildren(h('div.empty',
         h('p', livros.length ? 'Nenhum book com esse filtro.' : 'Nenhum book ainda.'),
-        livros.length ? null : h('button.btn.primary', { type: 'button', onclick: () => go('#/criacao') }, icon('plus'), 'Criar o primeiro book')));
+        livros.length || !cria ? null : h('button.btn.primary', { type: 'button', onclick: () => go('#/criacao') }, icon('plus'), 'Criar o primeiro book')));
       return;
     }
     tabela.replaceChildren(h('table.tbl',
@@ -47,6 +49,6 @@ export async function acompanhamento(root, { go }) {
       }))));
   }
 
-  root.replaceChildren(h('div.page-h', h('h1', 'Books de descarte'), h('button.btn.primary', { type: 'button', onclick: () => go('#/criacao') }, icon('plus'), 'Novo book')), barra, tabela);
+  root.replaceChildren(h('div.page-h', h('h1', 'Books de descarte'), cria ? h('button.btn.primary', { type: 'button', onclick: () => go('#/criacao') }, icon('plus'), 'Novo book') : null), h('section.card', barra, tabela));
   draw();
 }

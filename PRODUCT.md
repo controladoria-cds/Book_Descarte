@@ -23,7 +23,7 @@ Abas: Acompanhamento (banco de books, status) e Criação (Parte 1). Book aberto
 Login por e-mail/senha (Supabase). Sem login configurado, roda local no navegador. Fotos pesadas: comprimir ao importar.
 
 ## Brand Commitments
-Saída segue o modelo Seara (fundos, pílula de título laranja). A interface é cinza neutro com azul escuro (#1f3a5f) como acento; vermelho só para divergência/erro.
+Saída segue o modelo Seara (fundos, pílula de título laranja). Interface no modelo aprovado em 22/12/2026: papel quente (#f2f0ea), tinta quase preta, Barlow, menu em trilho que abre e fecha; vermelho só para erro/cancelar.
 
 ## Evidence on Hand
 Modelo "9 - BOOK PADRÃO - SETEMBRO.pptx", checklist PDF exportado (HashData), planilha "Memória de cálculo - (BALANÇA).xlsx".

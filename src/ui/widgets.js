@@ -26,7 +26,7 @@ export function dropzone({ title, hint, accept = '.pdf,image/*', multiple = true
  * Bloco de documento: título + dropzone + contagem + limpar.
  * assets = objeto {key: [{id,w,h}]} que é mutado.
  */
-export function docField({ bookId, assets, key, title, hint, onChange, locked }) {
+export function docField({ bookId, assets, key, title, hint, onChange, locked, semLimpar }) {
   const wrap = h('div.doc');
   const draw = () => {
     const n = (assets[key] || []).length;
@@ -43,7 +43,7 @@ export function docField({ bookId, assets, key, title, hint, onChange, locked })
           onChange?.();
         },
       }),
-      n && !locked ? h('button.link', { type: 'button', onclick: () => { assets[key] = []; draw(); onChange?.(); } }, 'Limpar') : null,
+      n && !locked && !semLimpar ? h('button.link', { type: 'button', onclick: () => { assets[key] = []; draw(); onChange?.(); } }, 'Limpar') : null,
     ].filter(Boolean));
   };
   draw();
