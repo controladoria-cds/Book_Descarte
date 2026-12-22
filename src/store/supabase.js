@@ -1,7 +1,7 @@
 // Backend Supabase: auth e-mail/senha, tabela books, bucket privado book-assets.
 import { createClient } from '@supabase/supabase-js';
 
-const sb = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY);
+const sb = createClient(new URL(import.meta.env.VITE_SUPABASE_URL).origin, /* aceita secret colado com /rest/v1/ */ import.meta.env.VITE_SUPABASE_ANON_KEY);
 const bucket = () => sb.storage.from('book-assets');
 const urls = new Map(); // `${bookId}/${assetId}` -> objectURL
 
@@ -12,7 +12,10 @@ export default {
   async getUser() { const { data } = await sb.auth.getSession(); return pub(data.session?.user); },
   async signIn(email, senha) {
     const { data, error } = await sb.auth.signInWithPassword({ email, password: senha });
-    if (error) throw new Error('E-mail ou senha inválidos.');
+    if (error) {
+      const txt = { invalid_credentials: 'E-mail ou senha inválidos.', email_not_confirmed: 'E-mail não confirmado. Confirme o usuário no Supabase.' };
+      throw new Error(txt[error.code] || `Falha no login: ${error.message}`);
+    }
     return pub(data.user);
   },
   async signOut() { await sb.auth.signOut(); },
