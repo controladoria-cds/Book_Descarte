@@ -54,8 +54,33 @@ export async function livro(root, { go, id }) {
   const onPdf = (b) => runExport(b, 'PDF', (prog) => exportPdf(book, prog), 'pdf');
 
   // ---- parte 1 (travada)
+  function destravar() {
+    const box = h('div.unlock');
+    const fechado = () => box.replaceChildren(h('button.btn', { type: 'button', onclick: aberto }, 'Destravar parte 1'));
+    const aberto = () => {
+      const motivo = h('textarea', { rows: 2, required: true });
+      box.replaceChildren(h('form', {
+        onsubmit: (e) => {
+          e.preventDefault();
+          if (motivo.value.trim().length < 5) return toast('Escreva o motivo do destravamento.', true);
+          sessionStorage.setItem(`destravar:${book.id}`, motivo.value.trim());
+          go(`#/editar/${book.id}`);
+        },
+      }, field('Motivo do destravamento', motivo),
+      h('div.acts', h('button.btn.primary', { type: 'submit' }, 'Destravar'), h('button.btn', { type: 'button', onclick: fechado }, 'Cancelar'))));
+      motivo.focus();
+    };
+    fechado();
+    return box;
+  }
+  const historico = (book.historico || []).length ? h('section.blk',
+    h('h2', 'Histórico de alterações'),
+    h('ol.hist', [...book.historico].reverse().map((e) => h('li',
+      h('strong', e.motivo), h('span.muted', ` · ${new Date(e.quando).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} · ${e.quem}`),
+      h('ul', e.mudancas.map((m) => h('li', m))))))) : null;
   const resumo1 = h('section.blk.locked',
     h('h2', icon('lock', 16), 'Parte 1 — travada'),
+    destravar(),
     h('dl.kv',
       ...[['Data do carregamento', p1.data], ['Conferente', p1.conferente], ['OE', p1.oe], ['NNCs', (p1.nncs || []).join(' · ')], ['SIF', p1.sif ? 'Sim, DCPOA' : 'Não, laudo da Qualidade'],
         ['Pedidos/NF', p1.pedidos?.length ? `${p1.pedidos.length} (${fmt(p1.pedidos.reduce((t, r) => t + r.peso, 0))} kg)` : '—'], ['Combos', p1.combos?.length || '—']]
@@ -141,6 +166,6 @@ export async function livro(root, { go, id }) {
   };
   const slidesH = h('h2', 'Prévia do book');
 
-  root.replaceChildren(head, h('div.livro', h('div.main', resumo1, parte2), h('div.main', h('section.blk', slidesH, big, strip))));
+  root.replaceChildren(head, h('div.livro', h('div.main', resumo1, parte2, historico), h('div.main', h('section.blk', slidesH, big, strip))));
   drawHead(); drawDlg(); drawMemorial(); drawSlides();
 }

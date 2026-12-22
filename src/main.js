@@ -8,13 +8,16 @@ import { livro } from './ui/livro.js';
 const app = document.getElementById('app');
 const go = (hash) => { location.hash = hash; };
 const ROTAS = [['#/acompanhamento', 'Acompanhamento'], ['#/criacao', 'Criação']];
+const NOME = 'Book de Descarte CDs';
+const logo = (arq, alt) => h(`img.logo.${arq.split('.')[0]}`, { src: `${import.meta.env.BASE_URL}assets/${arq}`, alt });
+const marca = () => [logo('seara.svg', 'Seara'), logo('jbs.png', 'JBS'), h('span', NOME)];
 
 function login() {
   const msg = h('p.err', { role: 'alert' });
   const email = h('input', { type: 'email', required: true, autocomplete: 'username' });
   const senha = h('input', { type: 'password', required: true, autocomplete: 'current-password' });
   app.replaceChildren(h('main.login',
-    h('h1', 'Book de Descarte'),
+    h('h1.brand', marca()),
     h('form', {
       onsubmit: async (e) => {
         e.preventDefault();
@@ -33,15 +36,23 @@ async function render() {
   app.replaceChildren(
     h('a.skip', { href: '#main' }, 'Ir para o conteúdo'),
     h('header.top',
-      h('span.brand', 'Book de Descarte'),
-      h('nav', ROTAS.map(([hash, t]) => h('a', { href: hash, 'aria-current': base === hash || (rota === 'livro' && hash === ROTAS[0][0]) ? 'page' : null }, t))),
+      h('a.brand', { href: '#/acompanhamento' }, marca()),
+      h('nav', ROTAS.map(([hash, t]) => h('a', { href: hash, 'aria-current': base === hash || (['livro', 'editar'].includes(rota) && hash === ROTAS[0][0]) ? 'page' : null }, t))),
       h('div.who', store.mode === 'local' ? h('span.muted', 'Modo local: books só neste navegador') : [h('span.muted', user?.email), h('button.link', { type: 'button', onclick: async () => { await store.signOut(); render(); } }, 'Sair')]),
     ),
     view,
   );
   try {
     if (rota === 'criacao') await criacao(view, { go });
-    else if (rota === 'livro' && id) await livro(view, { go, id });
+    else if (rota === 'livro' && id) {
+      sessionStorage.removeItem(`destravar:${id}`); // voltar/cancelar exige novo motivo
+      await livro(view, { go, id });
+    }
+    else if (rota === 'editar' && id) {
+      const motivo = sessionStorage.getItem(`destravar:${id}`); // só entra pelo botão "Destravar"
+      if (motivo) await criacao(view, { go, id, motivo });
+      else go(`#/livro/${id}`);
+    }
     else await acompanhamento(view, { go });
   } catch (e) {
     console.error(e);

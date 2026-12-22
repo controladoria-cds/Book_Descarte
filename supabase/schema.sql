@@ -28,10 +28,22 @@ drop trigger if exists books_updated_at on public.books;
 create trigger books_updated_at before update on public.books
 for each row execute function public.set_updated_at();
 
--- Parte 1 travada tambem no banco: so as pendencias do carregamento podem ser preenchidas depois.
+-- Parte 1 travada tambem no banco: depois de criada, so as pendencias do carregamento, ou um
+-- destravamento que grave uma entrada nova no historico com motivo. O historico so cresce.
 create or replace function public.trava_parte1() returns trigger
 language plpgsql as $$
+declare
+  h0 jsonb := coalesce(old.data->'historico', '[]');
+  h1 jsonb := coalesce(new.data->'historico', '[]');
+  n int := jsonb_array_length(coalesce(old.data->'historico', '[]'));
 begin
+  if (select coalesce(jsonb_agg(e order by i), '[]') from jsonb_array_elements(h1) with ordinality x(e, i) where i <= n) <> h0 then
+    raise exception 'Historico nao pode ser alterado';
+  end if;
+  if jsonb_array_length(h1) > n and length(trim(coalesce(h1->-1->>'motivo', ''))) >= 5
+     and h1->-1->>'quem' = auth.jwt()->>'email' then
+    return new;
+  end if;
   if (old.data->'part1') - 'assets' is distinct from (new.data->'part1') - 'assets'
      or (old.data->'part1'->'assets') - '{veiculoBalanca,histExpedicao}'::text[]
         is distinct from (new.data->'part1'->'assets') - '{veiculoBalanca,histExpedicao}'::text[] then
@@ -52,7 +64,7 @@ drop policy if exists books_delete on public.books;
 create policy books_select on public.books for select to authenticated using (public.is_membro());
 create policy books_insert on public.books for insert to authenticated with check (public.is_membro());
 create policy books_update on public.books for update to authenticated using (public.is_membro()) with check (public.is_membro());
-create policy books_delete on public.books for delete to authenticated using (public.is_membro());
+-- sem policy de delete: apagar e reinserir o book apagaria o historico
 
 -- Bucket privado para fotos/arquivos: caminho {bookId}/{assetId}
 insert into storage.buckets (id, name, public) values ('book-assets', 'book-assets', false)

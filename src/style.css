@@ -16,9 +16,14 @@ h3 { font-size: 0.95rem; margin: 18px 0 8px; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 ::selection { background: #c9d6e8; }
 
-.top { display: flex; align-items: center; gap: 32px; padding: 0 28px; height: 56px; background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
-.brand { font-weight: 700; letter-spacing: -0.01em; }
-.top nav { display: flex; gap: 4px; height: 100%; }
+.top { display: flex; align-items: center; gap: 32px; padding: 0 28px; min-height: 64px; flex-wrap: wrap; background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.brand { display: flex; align-items: center; gap: 12px; margin: 0; font-weight: 700; font-size: 1.05rem; letter-spacing: -0.01em; color: var(--ink); text-decoration: none; }
+.logo { display: block; width: auto; } .logo.seara { height: 34px; } .logo.jbs { height: 24px; }
+.brand span { padding-left: 12px; border-left: 1px solid var(--line); }
+.login .brand { flex-wrap: wrap; }
+.unlock { margin-bottom: 14px; } .unlock form { display: grid; gap: 8px; }
+.hist { margin: 0; padding-left: 18px; display: grid; gap: 12px; } .hist ul { margin: 4px 0 0; padding-left: 18px; }
+.top nav { display: flex; gap: 4px; align-self: stretch; min-height: 44px; }
 .top nav a { display: flex; align-items: center; padding: 0 14px; color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; font-weight: 600; }
 .top nav a:hover { color: var(--ink); }
 .top nav a[aria-current] { color: var(--ink); border-bottom-color: var(--accent); }
@@ -121,7 +126,7 @@ dd.bad { color: var(--danger); }
 .dense fieldset.seg { margin: 10px 0 0; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 .dense fieldset.seg legend { float: left; margin: 0 18px 0 0; }
 
-.pv { position: sticky; top: 72px; max-height: calc(100vh - 88px); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.pv { position: sticky; top: 80px; max-height: calc(100vh - 96px); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
 .pv-h { padding: 12px 14px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
 .pv-h .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; } .pv-h h3 { margin: 0; }
 .pv-l { overflow: auto; padding: 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }

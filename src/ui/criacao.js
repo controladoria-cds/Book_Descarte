@@ -1,10 +1,11 @@
-// Aba Criação: monta a Parte 1 e gera a prévia.
+// Aba Criação: monta a Parte 1 e gera a prévia. Com `id`, edita a parte 1 destravada de um book salvo.
 import { h, icon, toast } from './dom.js';
 import { docField, dropzone, field } from './widgets.js';
 import { novoBook, statusDe } from '../book/model.js';
 import { slidePanel } from './slidepanel.js';
 import { editorFotos } from './editor.js';
 import { pintor } from './thumbs.js';
+import { diffParte1 } from '../book/historico.js';
 import { parseChecklistPdf, camposDoChecklist } from '../parse/pdf.js';
 import { parsePedidos, parseCombos, fmt, num } from '../parse/tables.js';
 import { store } from '../store/index.js';
@@ -26,9 +27,15 @@ function destinoPadrao(p, usados) {
   return '';
 }
 
-export async function criacao(root, { go }) {
-  const book = novoBook();
+export async function criacao(root, { go, id, motivo }) {
+  const book = id ? await store.getBook(id) : novoBook();
+  if (!book) return go('#/acompanhamento');
   const p1 = book.part1;
+  p1.assets ||= {};
+  p1.pedidos ||= [];
+  p1.combos ||= [];
+  const antes = id ? structuredClone(p1) : null;
+  const historico = book.historico || [];
   let fotos = []; // [{n,titulo,fotos:[{id,w,h}],destino}]; blobs em `local` até "Gerar prévia"
   // id 'mem:N' -> bytes em memória; get() devolve um Blob novo (blobs grandes e antigos podem ser descartados pelo navegador)
   const mem = new Map();
@@ -45,6 +52,11 @@ export async function criacao(root, { go }) {
   };
   const banco = new Set(); // toda foto já vista; o que não está em uma seção fica "não usada" no editor
   const { paint, urlOf } = pintor(book.id, local);
+  // fotos já salvas, e as retiradas em destravamentos anteriores, voltam como "não usadas"
+  const vistas = new Set();
+  for (const parte of [p1, ...historico.map((e) => e.antes)]) {
+    for (const r of Object.values(parte?.assets || {}).flat()) if (!vistas.has(r.id)) { vistas.add(r.id); banco.add(parte === p1 ? r : { ...r }); } // cópia: o editor não pode mexer no histórico
+  }
 
   let t;
   const live = () => { clearTimeout(t); t = setTimeout(() => panel.update(), 350); }; // prévia ao vivo, com debounce
@@ -57,7 +69,7 @@ export async function criacao(root, { go }) {
     book, paint,
     actions: h('div.pv-acts',
       h('button.btn.big', { type: 'button', onclick: editar }, 'Editar'),
-      h('button.btn.primary.big', { type: 'button', onclick: () => gerar() }, 'Gerar prévia')),
+      h('button.btn.primary.big', { type: 'button', onclick: () => gerar() }, id ? 'Salvar alterações' : 'Gerar prévia')),
   });
   const aside = panel.el;
   const refresh = live;
@@ -151,8 +163,8 @@ export async function criacao(root, { go }) {
     const prev = (rows, cols) => rows.length
       ? h('table.mini', h('thead', h('tr', cols.map((c) => h('th', c[0])))), h('tbody', rows.map((r) => h('tr', cols.map((c) => h('td', c[1](r)))))))
       : null;
-    const pedTa = h('textarea', { rows: 5, placeholder: 'Cole do Excel: PEDIDO, NOTA FISCAL, MOTIVO, PESO, VALOR', oninput: (e) => { p1.pedidos = parsePedidos(e.target.value); drawPrev(); live(); } });
-    const comTa = h('textarea', { rows: 5, placeholder: 'Cole do Excel: COMBO, PESO COMBO (PLT+PAPELÃO), PESO LIQ', oninput: (e) => { p1.combos = parseCombos(e.target.value); drawPrev(); live(); } });
+    const pedTa = h('textarea', { rows: 5, placeholder: (id ? 'Colar substitui a lista inteira. ' : '') + 'Cole do Excel: PEDIDO, NOTA FISCAL, MOTIVO, PESO, VALOR', oninput: (e) => { const v = parsePedidos(e.target.value); p1.pedidos = v.length ? v : antes?.pedidos || []; drawPrev(); live(); } });
+    const comTa = h('textarea', { rows: 5, placeholder: (id ? 'Colar substitui a lista inteira. ' : '') + 'Cole do Excel: COMBO, PESO COMBO (PLT+PAPELÃO), PESO LIQ', oninput: (e) => { const v = parseCombos(e.target.value); p1.combos = v.length ? v : antes?.combos || []; drawPrev(); live(); } });
     const pv1 = h('div'); const pv2 = h('div');
     const drawPrev = () => {
       pv1.replaceChildren(prev(p1.pedidos, [['Pedido', (r) => r.pedido], ['NF', (r) => r.nf], ['Peso', (r) => fmt(r.peso)], ['Valor', (r) => 'R$ ' + fmt(r.valor)]]) || '',
@@ -165,9 +177,10 @@ export async function criacao(root, { go }) {
       h('h2', '4. Pedidos e combos'),
       h('div.grid2', h('div', h('h3', 'Resumo dos pedidos/NF’s'), pedTa, pv1), h('div', h('h3', 'Pesos dos combos'), comTa, pv2)),
       h('div.grid',
-        field('Texto da DCPOA (slide 13)', h('input', { type: 'text', placeholder: 'DCPOA Nº … ACOBERTA SOMENTE NOTAS FISCAIS COM PRODUTOS COM ORIGEM SIF…', oninput: (e) => { p1.dcpoaTexto = e.target.value; live(); } }), 'wide'),
+        field('Texto da DCPOA (slide 13)', h('input', { type: 'text', value: p1.dcpoaTexto || '', placeholder: 'DCPOA Nº … ACOBERTA SOMENTE NOTAS FISCAIS COM PRODUTOS COM ORIGEM SIF…', oninput: (e) => { p1.dcpoaTexto = e.target.value; live(); } }), 'wide'),
         num3('liquidoFaturado', 'Peso líquido faturado'), num3('faturadoAnvisa', 'Faturado ANVISA'), num3('dcpoaSif', 'DCPOA (SIF)')),
     );
+    drawPrev();
   };
 
   // ---- gerar
@@ -192,21 +205,32 @@ export async function criacao(root, { go }) {
       }
       book.status = statusDe(book);
       book.title = `${p1.cd} ${p1.filial} · OE ${p1.oe}`;
+      if (id) {
+        const mudancas = diffParte1(antes, p1);
+        if (!mudancas.length) { toast('Nada foi alterado.'); return go(`#/livro/${book.id}`); }
+        const quem = (await store.getUser())?.email || 'modo local';
+        book.historico = [...historico, { quando: new Date().toISOString(), quem, motivo, mudancas, antes }];
+      }
       await store.saveBook(book);
-      toast('Prévia criada. O book aguarda a parte 2.');
+      if (id) sessionStorage.removeItem(`destravar:${id}`);
+      toast(id ? 'Parte 1 salva e travada de novo.' : 'Prévia criada. O book aguarda a parte 2.');
       go(`#/livro/${book.id}`);
     } catch (e) {
       console.error(e);
       toast(e.message || String(e), true);
       aside.inert = false;
       btn.disabled = false;
-      btn.textContent = 'Gerar prévia';
+      btn.textContent = id ? 'Salvar alterações' : 'Gerar prévia';
     }
   }
 
   root.replaceChildren(
-    h('div.page-h', h('h1', 'Novo book de descarte'), h('p.muted', 'Parte 1: procedimento inicial no CD.')),
-    h('div.two', h('div.main', blocoChecklist, dados, docs, tabelas), aside),
+    id
+      ? h('div.page-h', h('div', h('h1', `Parte 1 destravada · OE ${antes.oe || ''}`), h('p.muted', `Motivo: ${motivo}`)),
+        h('a.btn', { href: `#/livro/${id}` }, 'Cancelar'))
+      : h('div.page-h', h('h1', 'Novo book de descarte'), h('p.muted', 'Parte 1: procedimento inicial no CD.')),
+    // reimportar o checklist duplicaria as fotos de um book salvo
+    h('div.two', h('div.main', id ? null : blocoChecklist, dados, docs, tabelas), aside),
   );
   drawForm(); drawDocs(); drawTabelas(); panel.update();
 }
