@@ -21,7 +21,6 @@ const ICONS = {
   users: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 5.2a3 3 0 0 1 0 5.6M17.5 14.2A5 5 0 0 1 20.5 19"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2.5 2.5"/>',
   power: '<path d="M12 4v8"/><path d="M7.5 7a7 7 0 1 0 9 0"/>',
-  menu: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M10 5v14"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>',
   file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',

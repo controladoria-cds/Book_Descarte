@@ -49,6 +49,6 @@ export async function acompanhamento(root, { go, user }) {
       }))));
   }
 
-  root.replaceChildren(h('div.page-h', h('h1', 'Books de descarte'), cria ? h('button.btn.primary', { type: 'button', onclick: () => go('#/criacao') }, icon('plus'), 'Novo book') : null), h('section.card', barra, tabela));
+  root.replaceChildren(h('div.page-h', h('h1', 'Book de Descarte CDs'), cria ? h('button.btn.primary', { type: 'button', onclick: () => go('#/criacao') }, icon('plus'), 'Novo book') : null), h('section.card', barra, tabela));
   draw();
 }

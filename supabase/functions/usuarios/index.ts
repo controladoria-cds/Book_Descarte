@@ -27,7 +27,10 @@ Deno.serve(async (req) => {
     if (acao === 'listar') {
       const { data, error } = await sb.from('membros').select('user_id,email,nome,perfil,trocar_senha').order('email');
       falha(error);
-      return json(data);
+      const auth = await sb.auth.admin.listUsers({ perPage: 1000 });
+      falha(auth.error);
+      const acesso = new Map(auth.data.users.map((u) => [u.id, u.last_sign_in_at]));
+      return json(data!.map((m) => ({ ...m, ultimo_acesso: acesso.get(m.user_id) ?? null })));
     }
     if (acao === 'criar') {
       senhaOk(); perfilOk();
@@ -42,7 +45,7 @@ Deno.serve(async (req) => {
     if (id === quem.user.id) return json({ erro: 'Você não pode alterar o próprio acesso.' }, 400);
     if (acao === 'perfil') {
       perfilOk();
-      falha((await sb.from('membros').update({ perfil }).eq('user_id', id)).error);
+      falha((await sb.from('membros').update({ perfil, ...(nome.trim() && { nome: nome.trim() }) }).eq('user_id', id)).error);
     } else if (acao === 'senha') {
       senhaOk();
       falha((await sb.auth.admin.updateUserById(id, { password: senha })).error);

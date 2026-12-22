@@ -36,26 +36,19 @@ function login() {
   ));
 }
 
-// item do menu: ícone + rótulo (o rótulo some com o menu fechado, o title continua)
+// item do menu: ícone + rótulo (o rótulo aparece quando o menu desliza; o title continua)
 const item = (tag, ic, rotulo, props) => h(tag, { title: rotulo, ...props }, icon(ic, 20), h('span.lbl', rotulo));
 
+// o menu abre sozinho no hover/foco (só CSS), por cima do conteúdo
 function casca(user, rota, atual, view) {
   const shell = h('div.shell');
-  const botao = item('button.toggle', 'menu', 'Menu', { type: 'button', onclick: () => abrir(!shell.classList.contains('aberto'), true) });
-  const abrir = (aberto, guardar) => {
-    shell.classList.toggle('aberto', aberto);
-    botao.setAttribute('aria-expanded', aberto);
-    botao.title = aberto ? 'Fechar menu' : 'Abrir menu';
-    botao.querySelector('.lbl').textContent = botao.title;
-    if (guardar) localStorage.setItem('menu', aberto ? 'aberto' : 'fechado');
-  };
   const nome = user.nome || user.email;
   const local = store.mode === 'local';
   shell.append(
     h('a.skip', { href: '#main' }, 'Ir para o conteúdo'),
     h('aside.side',
-      h('a.brand', { href: '#/acompanhamento', 'aria-label': NOME }, marca()),
-      h('nav', { 'aria-label': 'Menu' }, botao,
+      h('a.brand', { href: '#/acompanhamento', 'aria-label': NOME }, logo('seara.svg', 'Seara'), logo('jbs.png', 'JBS')),
+      h('nav', { 'aria-label': 'Menu' },
         MENU.filter(([, , , pode]) => !pode || pode(user)).map(([r, t, ic]) => item('a', ic, t, { href: `#/${r}`, 'aria-current': atual === r ? 'page' : null }))),
       h('div.who',
         h('div.me', { title: local ? 'Modo local: books só neste navegador' : `${nome} · ${PERFIS[user.perfil]}` },
@@ -67,7 +60,6 @@ function casca(user, rota, atual, view) {
     ),
     view,
   );
-  abrir(localStorage.getItem('menu') === 'aberto');
   app.replaceChildren(shell);
 }
 

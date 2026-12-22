@@ -1,4 +1,4 @@
-// Aba Usuários (só admin): criar, mudar perfil, senha provisória e remover.
+// Aba Usuários (só admin): lista com busca e filtro; o painel ao lado cria ou edita.
 import { h, toast } from './dom.js';
 import { field } from './widgets.js';
 import { PERFIS } from './perfis.js';
@@ -7,57 +7,115 @@ import { store } from '../store/index.js';
 // sem caracteres que se confundem (0/O, 1/l/I)
 const provisoria = () => Array.from(crypto.getRandomValues(new Uint32Array(10)), (n) => 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n % 55]).join('');
 const opcoes = (atual) => Object.entries(PERFIS).map(([v, t]) => h('option', { value: v, selected: v === atual }, t));
-const DESCR = 'Administrador faz tudo. Controladoria cria books e lança a parte 2, sem destravar a parte 1. Consultor só consulta e exporta.';
+const DESCR = { admin: 'Faz tudo, inclusive destravar a parte 1 e criar usuários.', controladoria: 'Cria books e lança a parte 2. Não destrava a parte 1.', consultor: 'Só consulta e exporta.' };
+const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const iniciais = (s) => s.split(/[\s.@_-]+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('');
+function acesso(iso) {
+  if (!iso) return 'nunca';
+  const d = new Date(iso);
+  const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? `hoje ${hora}` : `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${hora}`;
+}
 
 export async function usuarios(root, { eu }) {
-  const lista = h('div', h('p.muted', 'Carregando…'));
+  let rows = [];
+  let busca = '';
+  let filtro = 'todos';
+  let editando = null;
+
   const aviso = h('div.blk.aviso', { hidden: true, role: 'status' });
+  const lista = h('div', h('p.muted.ufiltro', 'Carregando…'));
+  const total = h('span.count');
+  const filtros = h('div.ufiltro');
+  const painel = h('div');
+
   const mostrarSenha = (email, senha) => {
     aviso.hidden = false;
     aviso.replaceChildren(h('p', `Senha provisória de ${email}:`), h('code', senha),
       h('p.muted', 'Anote e entregue ao usuário: ela não aparece de novo. No primeiro acesso ele troca.'));
   };
   const agir = async (fn) => {
-    try { await fn(); await carregar(); }
-    catch (e) { toast(e.message || String(e), true); }
+    try { await fn(); await carregar(); return true; }
+    catch (e) { toast(e.message || String(e), true); return false; }
   };
 
-  async function carregar() {
-    let rows;
-    try { rows = await store.usuarios('listar'); }
-    catch (e) { return lista.replaceChildren(h('p.err', e.message)); }
+  function desenharLista() {
+    const vis = rows
+      .filter((u) => filtro === 'todos' || u.perfil === filtro)
+      .filter((u) => !busca || norm(`${u.nome} ${u.email}`).includes(busca));
+    if (!vis.length) return lista.replaceChildren(h('p.muted.ufiltro', 'Ninguém com esse filtro.'));
     lista.replaceChildren(h('table.tbl.users',
-      h('thead', h('tr', ['Nome', 'E-mail', 'Perfil', 'Ações'].map((t) => h('th', t)))),
-      h('tbody', rows.map((u) => {
-        const proprio = u.user_id === eu.id;
-        return h('tr',
-          h('td', h('strong', u.nome || '—'), u.trocar_senha ? h('span.muted', ' · senha provisória') : null),
-          h('td', u.email),
-          h('td', h('select', { disabled: proprio, 'aria-label': `Perfil de ${u.email}`, onchange: (e) => agir(async () => { await store.usuarios('perfil', { id: u.user_id, perfil: e.target.value }); toast('Perfil alterado.'); }) }, opcoes(u.perfil))),
-          h('td', proprio ? h('span.muted', 'Você') : h('div.acts',
-            h('button.link', { type: 'button', onclick: () => confirm(`Gerar senha provisória para ${u.email}? A senha atual deixa de valer.`) && agir(async () => { const senha = provisoria(); await store.usuarios('senha', { id: u.user_id, senha }); mostrarSenha(u.email, senha); }) }, 'Nova senha'),
-            h('button.link.perigo', { type: 'button', onclick: () => confirm(`Remover o acesso de ${u.email}?`) && agir(async () => { await store.usuarios('remover', { id: u.user_id }); toast('Usuário removido.'); }) }, 'Remover'))));
-      }))));
+      h('thead', h('tr', ['Pessoa', 'Perfil', 'Último acesso', ''].map((t) => h('th', t || h('span.sr', 'Ações'))))),
+      h('tbody', vis.map((u) => h('tr', { class: editando?.user_id === u.user_id ? 'sel' : null },
+        h('td', h('div.pessoa', h('span.avatar', { 'aria-hidden': 'true' }, iniciais(u.nome || u.email)),
+          h('span', h('strong', u.nome || 'Sem nome'), h('span.muted', u.email)))),
+        h('td', PERFIS[u.perfil], u.trocar_senha ? h('div.muted', 'senha provisória') : null),
+        h('td.muted', acesso(u.ultimo_acesso)),
+        h('td', u.user_id === eu.id ? h('span.muted', 'Você')
+          : h('button.link', { type: 'button', 'aria-label': `Editar ${u.email}`, onclick: () => { editando = u; desenharPainel(); desenharLista(); painel.querySelector('input').focus(); } }, 'Editar')))))));
   }
 
-  const nome = h('input', { type: 'text', required: true, autocomplete: 'off' });
-  const email = h('input', { type: 'email', required: true, autocomplete: 'off' });
-  const perfil = h('select', opcoes('controladoria'));
-  const btn = h('button.btn.primary', { type: 'submit' }, 'Criar usuário');
-  const form = h('form.blk', {
-    onsubmit: async (e) => {
-      e.preventDefault();
-      btn.disabled = true;
-      const senha = provisoria();
-      await agir(async () => {
-        await store.usuarios('criar', { nome: nome.value.trim(), email: email.value.trim(), perfil: perfil.value, senha });
-        mostrarSenha(email.value.trim(), senha);
-        form.reset();
-      });
-      btn.disabled = false;
-    },
-  }, h('h2', 'Novo usuário'), h('div.grid', field('Nome', nome), field('E-mail', email), field('Perfil', perfil)), h('p.muted', DESCR), h('div.acts', btn));
+  function desenharFiltros() {
+    total.textContent = rows.length;
+    filtros.replaceChildren(h('div.seg', [['todos', 'Todos'], ...Object.entries(PERFIS)].map(([v, t]) =>
+      h('button', { type: 'button', 'aria-pressed': String(v === filtro), onclick: () => { filtro = v; desenharFiltros(); desenharLista(); } },
+        t, h('span.count', String(v === 'todos' ? rows.length : rows.filter((u) => u.perfil === v).length))))));
+  }
 
-  root.replaceChildren(h('div.page-h', h('h1', 'Usuários')), aviso, form, lista);
+  const fechar = () => { editando = null; desenharPainel(); desenharLista(); };
+
+  function desenharPainel() {
+    const u = editando;
+    const nome = h('input', { type: 'text', required: true, autocomplete: 'off', value: u?.nome || '' });
+    const email = h('input', { type: 'email', required: true, autocomplete: 'off', spellcheck: false });
+    const perfil = h('select', opcoes(u?.perfil || 'controladoria'));
+    const senha = h('input', { type: 'text', required: true, minlength: 8, autocomplete: 'off', spellcheck: false, value: provisoria() });
+    const btn = h('button.btn.primary.big', { type: 'submit' }, u ? 'Salvar alterações' : 'Criar usuário');
+    const form = h('form.blk.uform', {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        btn.disabled = true;
+        const ok = await agir(async () => {
+          if (u) {
+            await store.usuarios('perfil', { id: u.user_id, nome: nome.value.trim(), perfil: perfil.value });
+            editando = null;
+            toast('Usuário atualizado.');
+          } else {
+            await store.usuarios('criar', { nome: nome.value.trim(), email: email.value.trim(), perfil: perfil.value, senha: senha.value });
+            mostrarSenha(email.value.trim(), senha.value);
+          }
+        });
+        if (ok) { desenharPainel(); desenharLista(); } else btn.disabled = false;
+      },
+    },
+    h('h2', u ? 'Editar usuário' : 'Novo usuário'),
+    u ? h('p.muted', u.email) : null,
+    field('Nome', nome),
+    u ? null : field('E-mail', email),
+    field('Perfil', perfil),
+    u ? null : h('label.fld', h('span', 'Senha inicial'), h('div.senha-l', senha, h('button.btn', { type: 'button', onclick: () => { senha.value = provisoria(); } }, 'Gerar'))),
+    btn,
+    u ? h('div.uacts',
+      h('button.link', { type: 'button', onclick: () => confirm(`Gerar senha provisória para ${u.email}? A senha atual deixa de valer.`) && agir(async () => { const nova = provisoria(); await store.usuarios('senha', { id: u.user_id, senha: nova }); mostrarSenha(u.email, nova); }) }, 'Gerar nova senha'),
+      h('button.link.perigo', { type: 'button', onclick: () => confirm(`Remover o acesso de ${u.email}?`) && agir(async () => { await store.usuarios('remover', { id: u.user_id }); editando = null; desenharPainel(); toast('Usuário removido.'); }) }, 'Remover acesso'),
+      h('button.link', { type: 'button', onclick: fechar }, 'Cancelar'))
+      : h('dl.perfis', Object.entries(DESCR).map(([v, t]) => h('div', h('dt', PERFIS[v]), h('dd', t)))));
+    painel.replaceChildren(form);
+  }
+
+  async function carregar() {
+    try { rows = await store.usuarios('listar'); }
+    catch (e) { return lista.replaceChildren(h('p.err.ufiltro', e.message)); }
+    desenharFiltros();
+    desenharLista();
+  }
+
+  desenharPainel();
+  root.replaceChildren(h('div.page-h', h('h1', 'Usuários')), aviso,
+    h('div.ugrid',
+      h('section.card',
+        h('div.bar', h('h2', 'Equipe', total), h('input.search', { type: 'search', placeholder: 'Buscar nome ou e-mail…', 'aria-label': 'Buscar usuário', oninput: (e) => { busca = norm(e.target.value); desenharLista(); } })),
+        filtros, lista),
+      painel));
   await carregar();
 }
