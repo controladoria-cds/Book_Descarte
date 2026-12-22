@@ -3,6 +3,8 @@ import { h, icon, toast } from './dom.js';
 import { docField, dropzone, field } from './widgets.js';
 import { novoBook, statusDe } from '../book/model.js';
 import { slidePanel } from './slidepanel.js';
+import { editorFotos } from './editor.js';
+import { pintor } from './thumbs.js';
 import { parseChecklistPdf, camposDoChecklist } from '../parse/pdf.js';
 import { parsePedidos, parseCombos, fmt, num } from '../parse/tables.js';
 import { store } from '../store/index.js';
@@ -34,15 +36,28 @@ export async function criacao(root, { go }) {
   let seq = 0;
   const A = p1.assets;
   const tira = (refs) => { for (const k of Object.keys(A)) A[k] = A[k].filter((r) => !refs.includes(r)); };
-  const poe = (q) => { tira(q.fotos); if (q.destino) A[q.destino] = [...(A[q.destino] || []), ...q.fotos]; };
-  const esquece = (refs) => refs.forEach((f) => local.delete(f.id));
+  const poe = (q) => { // muda de seção só as fotos em uso (as tiradas no editor não voltam); se nenhuma, todas
+    const emUso = q.fotos.filter((f) => Object.values(A).some((l) => l.includes(f)));
+    const l = emUso.length ? emUso : q.fotos;
+    tira(l);
+    l.forEach((f) => delete f.g);
+    if (q.destino) A[q.destino] = [...(A[q.destino] || []), ...l];
+  };
+  const banco = new Set(); // toda foto já vista; o que não está em uma seção fica "não usada" no editor
+  const { paint, urlOf } = pintor(book.id, local);
 
   let t;
   const live = () => { clearTimeout(t); t = setTimeout(() => panel.update(), 350); }; // prévia ao vivo, com debounce
+  const editar = () => {
+    if (root.querySelector('.dz.busy')) return toast('Aguarde o carregamento das fotos.', true);
+    Object.values(A).forEach((l) => l.forEach((r) => banco.add(r)));
+    editorFotos({ book, banco: [...banco], paint, urlOf, onSave: () => { drawFotos(); drawDocs(); panel.update(); } });
+  };
   const panel = slidePanel({
-    book, local,
-    actions: h('button.btn.primary.big', { type: 'button', onclick: () => gerar() }, 'Gerar prévia'),
-    onEdit: () => { drawFotos(); drawDocs(); panel.update(); },
+    book, paint,
+    actions: h('div.pv-acts',
+      h('button.btn.big', { type: 'button', onclick: editar }, 'Editar'),
+      h('button.btn.primary.big', { type: 'button', onclick: () => gerar() }, 'Gerar prévia')),
   });
   const aside = panel.el;
   const refresh = live;
@@ -51,12 +66,7 @@ export async function criacao(root, { go }) {
   const chkStatus = h('p.muted');
   const chkList = h('div.fotos');
   const drawFotos = () => {
-    for (const q of fotos) { // fotos removidas na prévia saem da memória
-      const vivas = q.fotos.filter((f) => Object.values(A).some((l) => l.includes(f)));
-      esquece(q.fotos.filter((f) => !vivas.includes(f)));
-      q.fotos = vivas;
-    }
-    chkList.replaceChildren(...fotos.filter((q) => q.fotos.length).map((q) => h('div.foto-row',
+    chkList.replaceChildren(...fotos.map((q) => h('div.foto-row',
       h('div', h('strong', `${q.n}. ${q.titulo}`), h('span.muted', ` · ${q.fotos.length} fotos`)),
       h('select', { onchange: (e) => { q.destino = e.target.value; poe(q); drawDocs(); panel.update(); } }, DESTINOS.map(([v, t]) => h('option', { value: v, selected: v === q.destino }, t))),
     )));
@@ -71,7 +81,7 @@ export async function criacao(root, { go }) {
         const { perguntas } = await parseChecklistPdf(file, (i, n) => prog(`Lendo página ${i} de ${n}`));
         Object.assign(p1, camposDoChecklist(perguntas));
         const usados = new Set();
-        fotos.forEach((q) => { tira(q.fotos); q.fotos.forEach((f) => local.delete(f.id)); }); // reimportação substitui
+        fotos.forEach((q) => { tira(q.fotos); q.fotos.forEach((f) => { local.delete(f.id); banco.delete(f); }); }); // reimportação substitui
         fotos = [];
         for (const p of perguntas.filter((x) => x.fotos.length)) {
           const destino = destinoPadrao(p, usados);
@@ -85,6 +95,7 @@ export async function criacao(root, { go }) {
           fotos.push({ n: p.n, titulo: p.titulo, fotos: refs, destino });
         }
         fotos.forEach(poe);
+        fotos.forEach((q) => q.fotos.forEach((f) => banco.add(f)));
         chkStatus.textContent = `${perguntas.length} perguntas lidas, ${fotos.reduce((t, q) => t + q.fotos.length, 0)} fotos.`;
         drawForm();
         drawFotos();
@@ -162,7 +173,7 @@ export async function criacao(root, { go }) {
   // ---- gerar
   async function gerar() {
     if (!p1.oe || !p1.data) return toast('Preencha OE e data do carregamento.', true);
-    const btn = aside.querySelector('.big');
+    const btn = aside.querySelector('.big.primary');
     btn.disabled = true;
     aside.inert = true; // sem edições durante o envio
     btn.textContent = 'Salvando fotos…';
@@ -179,7 +190,6 @@ export async function criacao(root, { go }) {
           r.id = id; // falha no meio: o que já subiu fica com id real, o resto tenta de novo
         }
       }
-      fotos = [];
       book.status = statusDe(book);
       book.title = `${p1.cd} ${p1.filial} · OE ${p1.oe}`;
       await store.saveBook(book);

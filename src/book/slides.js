@@ -25,13 +25,24 @@ export const SECOES_P2 = [
 ];
 
 export const SIF_TEXTO = 'A FILIAL POSSUI SIF PORTANTO O PROCESSO SERÁ LIBERADO ATRAVÉS DA DCPOA';
-const POR_SLIDE = 4; // fotos por slide (retrato, lado a lado)
+export const POR_SLIDE = 4; // fotos por slide (retrato, lado a lado)
 
 const chunk = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 const ids = (v) => (v || []).map((x) => (typeof x === 'string' ? { id: x } : x));
 
+// Junta fotos seguidas com o mesmo `g` (slide definido no editor); sem `g`, de 4 em 4.
+export function grupos(lista) {
+  const out = [];
+  for (const r of ids(lista)) {
+    const u = out.at(-1);
+    if (u && u[0].g === r.g && u.length < POR_SLIDE) u.push(r);
+    else out.push([r]);
+  }
+  return out;
+}
+
 function imagens(titulo, lista, per = POR_SLIDE, key) {
-  return chunk(ids(lista), per).map((images) => ({ kind: 'images', title: titulo, images, key }));
+  return (per === POR_SLIDE ? grupos(lista) : chunk(ids(lista), per)).map((images) => ({ kind: 'images', title: titulo, images, key }));
 }
 function secao(s, assets, extra = {}) {
   const lista = ids(assets[s.key]);
