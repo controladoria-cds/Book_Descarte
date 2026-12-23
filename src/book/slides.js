@@ -63,14 +63,16 @@ export function buildSlides(book) {
 
   // Check list 1ª etapa
   let n = 1;
-  for (const grupo of checklists.etapa1) {
+  // check lists e o aviso de SIF são os "Slides Informativos": a pessoa pode deixar de fora
+  const info = !book.semInformativos;
+  for (const grupo of info ? checklists.etapa1 : []) {
     out.push({ kind: 'checklist', title: 'Check List 1° Etapa Documentação', items: grupo, start: n });
     n += grupo.length;
   }
 
   // 01 laudo
   const laudo = SECOES_P1[0];
-  if (p1.sif) out.push({ kind: 'message', title: `${laudo.n} - ${laudo.t}`, text: SIF_TEXTO });
+  if (p1.sif) { if (info) out.push({ kind: 'message', title: `${laudo.n} - ${laudo.t}`, text: SIF_TEXTO }); } // só texto: também é informativo
   else out.push(...secao(laudo, a1));
   // 02 DCPOA (só com SIF), 03 MTR
   if (p1.sif) out.push(...secao(SECOES_P1[1], a1, { per: 1 }));
@@ -91,8 +93,7 @@ export function buildSlides(book) {
     ? { kind: 'memorial', title: t11, ...memorial }
     : { kind: 'message', title: t11, text: 'AGUARDANDO PESAGEM' });
 
-  // 12 assinaturas, 13 resumo pedidos
-  out.push({ kind: 'signatures', title: '12 - Assinaturas 01° Etapa', labels: checklists.assinaturas });
+  // 13 resumo pedidos (assinatura só no fim do processo, na 2ª etapa)
   out.push(...pedidosSlides(p1));
 
   // 14 carta veículo não rastreado (opcional)
@@ -101,7 +102,7 @@ export function buildSlides(book) {
   // ---- Parte 2 ----
   const temP2 = Object.values(a2).some((v) => v && v.length) || p2.dlg;
   if (temP2 || book.status !== 'previa') {
-    out.push({ kind: 'checklist', title: 'Check List 02° Etapa Documentação', items: checklists.etapa2[0], start: 1 });
+    if (info) out.push({ kind: 'checklist', title: 'Check List 02° Etapa Documentação', items: checklists.etapa2[0], start: 1 });
     out.push(...secao(SECOES_P2[0], a2, { per: 1 }));
     out.push(...secao(SECOES_P2[1], a2));
     out.push(...secao(SECOES_P2[2], a2, { per: 1 }));

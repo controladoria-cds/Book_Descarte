@@ -11,6 +11,7 @@ import { parseDlg, fmt } from '../parse/tables.js';
 import { slideToCanvas } from '../book/render-canvas.js';
 import { makeEnv } from '../book/assets.js';
 import { exportPdf, exportPptxBook, nomeArquivo } from '../book/export.js';
+import { botaoInformativos } from './slidepanel.js';
 
 export async function livro(root, { go, id, user }) {
   const edita = podeEditar(user);
@@ -184,6 +185,6 @@ export async function livro(root, { go, id, user }) {
   };
   const slidesH = h('h2', 'Prévia do book');
 
-  root.replaceChildren(head, h('div.livro', h('div.main', resumo1, parte2, historico), h('div.main', h('section.blk', slidesH, big, strip))));
+  root.replaceChildren(head, h('div.livro', h('div.main', resumo1, parte2, historico), h('div.main', h('section.blk', slidesH, edita ? botaoInformativos(book, salvar) : null, big, strip))));
   drawHead(); drawDlg(); drawMemorial(); drawSlides();
 }

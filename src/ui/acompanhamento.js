@@ -4,7 +4,7 @@ import { store } from '../store/index.js';
 import { podeEditar } from './perfis.js';
 import { progressoP2, STATUS_TXT } from '../book/model.js';
 
-const FILTROS = [['todos', 'Todos'], ['aguardando', 'Aguardando parte 2'], ['completo', 'Completos']];
+const FILTROS = [['todos', 'Todos'], ['aguardando', 'Aguardando'], ['completo', 'Completos']];
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 export async function acompanhamento(root, { go, user }) {

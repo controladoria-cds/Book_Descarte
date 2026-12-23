@@ -4,10 +4,21 @@ import { buildSlides } from '../book/slides.js';
 
 const W = 440;
 
+// liga/desliga os check lists (slides informativos) no book, na prévia e nas exportações
+export function botaoInformativos(book, depois) {
+  const b = h('button.btn.info-sl', { type: 'button', onclick: () => { book.semInformativos = !book.semInformativos; pintar(); depois(); } });
+  const pintar = () => {
+    b.setAttribute('aria-pressed', String(!book.semInformativos));
+    b.replaceChildren('Slides Informativos', h('span', book.semInformativos ? 'Ocultos' : 'Incluídos'));
+  };
+  pintar();
+  return b;
+}
+
 export function slidePanel({ book, paint, actions }) {
   const count = h('span.muted');
   const list = h('div.pv-l');
-  const el = h('aside.pv', h('div.pv-h', h('div.row', h('h3', 'Prévia do book'), count), actions), list);
+  const el = h('aside.pv', h('div.pv-h', h('div.row', h('h3', 'Prévia do book'), count), botaoInformativos(book, () => update()), actions), list);
 
   let io;
   function update() {
