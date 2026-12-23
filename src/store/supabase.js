@@ -1,6 +1,7 @@
 // Backend Supabase: auth e-mail/senha, tabela books, bucket privado book-assets.
 import { createClient } from '@supabase/supabase-js';
 import { comPerfil, PADRAO } from '../ui/perfis.js';
+import { LIMITE_PADRAO } from '../book/model.js';
 
 const sb = createClient(new URL(import.meta.env.VITE_SUPABASE_URL).origin, /* aceita secret colado com /rest/v1/ */ import.meta.env.VITE_SUPABASE_ANON_KEY);
 const bucket = () => sb.storage.from('book-assets');
@@ -25,6 +26,12 @@ async function pub(u) {
 
 export default {
   perfis,
+  // sem as tabelas (schema.sql novo não rodado) vale o limite padrão
+  async getLimite() { const { data } = await sb.from('config').select('limite').eq('id', 1).maybeSingle(); return data?.limite || LIMITE_PADRAO; },
+  async setLimite(limite) {
+    if (!ok(await sb.from('config').update({ limite }).eq('id', 1).select('limite')).length) throw new Error('Só o administrador muda o limite.');
+  },
+  async excluidos() { return ok(await sb.from('excluidos').select('*').order('quando', { ascending: false })); },
   async getUser() { const { data } = await sb.auth.getSession(); return pub(data.session?.user); },
   async signIn(email, senha) {
     const { data, error } = await sb.auth.signInWithPassword({ email, password: senha });
@@ -79,7 +86,7 @@ export default {
   async deleteBook(id) {
     // a linha primeiro: se o banco recusar, as fotos continuam lá
     const del = ok(await sb.from('books').delete().eq('id', id).select('id'));
-    if (!del.length) throw new Error('O banco não deixou excluir: o book já está completo ou falta rodar supabase/schema.sql.');
+    if (!del.length) throw new Error('O banco não deixou excluir: falta o pedido de exclusão, ou rodar supabase/schema.sql.');
     const files = ok(await bucket().list(id, { limit: 1000 }));
     if (files.length) ok(await bucket().remove(files.map((f) => `${id}/${f.name}`)));
     for (const f of files) this._drop(`${id}/${f.name}`);

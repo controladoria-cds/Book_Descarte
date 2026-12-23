@@ -1,6 +1,7 @@
 // Backend local: IndexedDB (idb-keyval). Auth fake.
 import { createStore, get, set, del, keys, delMany } from 'idb-keyval';
 import { comPerfil, PADRAO } from '../ui/perfis.js';
+import { LIMITE_PADRAO } from '../book/model.js';
 
 const db = createStore('book-descarte', 'kv');
 const user = { id: 'local', email: 'local' };
@@ -14,6 +15,9 @@ const ak = (b, a) => `asset:${b}/${a}`;
 export default {
   // modo local não tem segurança: o perfil pode ser simulado (testes) em localStorage.perfilLocal
   async perfis() { return PADRAO; },
+  async getLimite() { return (await get('limite', db)) || LIMITE_PADRAO; },
+  async setLimite(limite) { await set('limite', limite, db); },
+  async excluidos() { return (await get('excluidos', db)) || []; },
   async getUser() { return comPerfil({ ...user, perfil: localStorage.getItem('perfilLocal') || 'admin' }); },
   async trocarSenha() { throw new Error('Modo local não tem senha.'); },
   async usuarios() { throw new Error('Usuários só existem com o Supabase ligado.'); },
@@ -37,6 +41,11 @@ export default {
     return book;
   },
   async deleteBook(id) {
+    const b = await get(bk(id), db);
+    if (b?.status === 'completo') {
+      const reg = { id, filial: b.part1?.filial, oe: b.part1?.oe, data_carregamento: b.part1?.data, pedido_por: b.exclusao?.quem, aprovado_por: user.email, quando: new Date().toISOString() };
+      await set('excluidos', [reg, ...((await get('excluidos', db)) || [])], db);
+    }
     const ks = (await keys(db)).filter((k) => String(k).startsWith(`asset:${id}/`));
     ks.forEach((k) => this._drop(String(k).slice(6)));
     await delMany([bk(id), ...ks], db);

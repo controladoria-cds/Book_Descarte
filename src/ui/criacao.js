@@ -2,7 +2,7 @@
 import { h, icon, toast } from './dom.js';
 import { docField, dropzone, field } from './widgets.js';
 import { importarJuntos } from './importar.js';
-import { novoBook, statusDe, emParte2 } from '../book/model.js';
+import { novoBook, statusDe, emParte2, bloqueioNovo } from '../book/model.js';
 import { slidePanel } from './slidepanel.js';
 import { listaErros } from './fluxo.js';
 import { emParalelo } from '../book/paralelo.js';
@@ -34,6 +34,9 @@ export async function criacao(root, { go, id, motivo }) {
   const book = id ? await store.getBook(id) : novoBook();
   if (!book) return go('#/acompanhamento');
   const p1 = book.part1;
+  // limite e book em andamento: avisa antes de preencher e confere de novo antes de enviar fotos
+  const travaNovo = async () => bloqueioNovo((await store.listBooks()).map((l) => l.data || l), await store.getLimite(), p1.filial);
+  const aviso = id ? null : await travaNovo();
   p1.assets ||= {};
   p1.pedidos ||= [];
   p1.combos ||= [];
@@ -203,6 +206,8 @@ export async function criacao(root, { go, id, motivo }) {
   // ---- gerar
   async function gerar() {
     if (!p1.oe || !p1.data) return toast('Preencha OE e data do carregamento.', true);
+    const trava = id ? null : await travaNovo();
+    if (trava) return toast(trava, true);
     const btn = aside.querySelector('.big.primary');
     btn.disabled = true;
     aside.inert = true; // sem edições durante o envio
@@ -249,7 +254,7 @@ export async function criacao(root, { go, id, motivo }) {
         h('a.btn', { href: `#/livro/${id}` }, 'Cancelar'))
       : h('div.page-h', h('h1', 'Novo book de descarte'), h('p.muted', 'Parte 1: procedimento inicial no CD.')),
     // reimportar o checklist duplicaria as fotos de um book salvo
-    h('div.two', h('div.main', ...[correcao && book.devolucao ? h('section.blk.fluxo', h('h2', 'O que corrigir'), listaErros(book.devolucao)) : null, id ? null : blocoChecklist, dados, docs, tabelas].filter(Boolean)), aside),
+    h('div.two', h('div.main', ...[correcao && book.devolucao ? h('section.blk.fluxo', h('h2', 'O que corrigir'), listaErros(book.devolucao)) : null, aviso ? h('section.blk.fluxo', { role: 'alert' }, h('h2', 'Ainda não dá para criar'), h('p', aviso), h('a.btn', { href: '#/acompanhamento' }, 'Ver books')) : null, id ? null : blocoChecklist, dados, docs, tabelas].filter(Boolean)), aside),
   );
   drawForm(); drawDocs(); drawTabelas(); panel.update();
 }

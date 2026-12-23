@@ -19,7 +19,7 @@ export async function livro(root, { go, id, user }) {
   const book = await store.getBook(id);
   if (!book) { root.replaceChildren(h('p', 'Book não encontrado.'), h('a', { href: '#/acompanhamento' }, 'Voltar')); return; }
   const parte2Aberta = emParte2(book);
-  const edita = pode(user, 'criar') && parte2Aberta; // parte 2 só depois da assinatura
+  const edita = pode(user, 'criar') && parte2Aberta && book.status !== 'completo'; // parte 2 só depois da assinatura; completo não muda
   // quem pode gravar algo no book nesta etapa (o banco confere de novo)
   const grava = pode(user, 'destravar') || pode(user, ['analise', 'assinatura'].includes(book.status) ? 'analisar' : 'criar');
   const p1 = book.part1;
@@ -34,13 +34,23 @@ export async function livro(root, { go, id, user }) {
     clearTimeout(t);
     salvo.textContent = 'Salvando…';
     t = setTimeout(() => { fila = fila.then(async () => {
-      try { await store.saveBook(book); salvo.textContent = 'Salvo'; drawHead(); drawMemorial(); drawSlides(); }
+      try { await store.saveBook(book); salvo.textContent = 'Salvo'; drawHead(); drawFluxo(); drawMemorial(); drawSlides(); }
       catch (e) { toast(e.message || String(e), true); salvo.textContent = 'Erro ao salvar'; }
     }); }, 400);
   };
 
   // ---- cabeçalho
   const head = h('div.page-h');
+  // o bloco do fluxo segue o status: a parte 2 completa (ou incompleta) muda o que aparece
+  const fluxo = h('div');
+  let desenhado;
+  const drawFluxo = () => {
+    if (desenhado === book.status) return;
+    desenhado = book.status;
+    const bloco = blocoFluxo({ book, user, mover, exclusao });
+    fluxo.hidden = !bloco;
+    fluxo.replaceChildren(...(bloco ? [bloco] : []));
+  };
   const drawHead = () => {
     const p = progressoP2(book);
     head.replaceChildren(
@@ -56,9 +66,9 @@ export async function livro(root, { go, id, user }) {
     try {
       const blob = await fn((i, n) => { b.lastChild.textContent = `${i}/${n}`; });
       download(blob, nomeArquivo(book, ext));
-    } catch (e) { console.error(e); toast(`${label}: ${e.message || e}`, true); }
-    b.disabled = false;
-    b.lastChild.textContent = old;
+      return true;
+    } catch (e) { console.error(e); toast(`${label}: ${e.message || e}`, true); return false; }
+    finally { b.disabled = false; b.lastChild.textContent = old; }
   }
   const onPptx = (b) => runExport(b, 'PPTX', () => (b.lastChild.textContent = '…', exportPptxBook(book)), 'pptx');
   const onPdf = (b) => runExport(b, 'PDF', (prog) => exportPdf(book, prog), 'pdf');
@@ -91,7 +101,7 @@ export async function livro(root, { go, id, user }) {
   const SITUACAO1 = { analise: 'Aguardando Análise', retorno: 'Retorno Logística', assinatura: 'Aguardando Assinatura' };
   const resumo1 = h('section.blk.locked',
     h('h2', icon('lock', 16), `Primeira Parte: ${SITUACAO1[book.status] || 'Aprovada'}`),
-    pode(user, 'destravar') ? destravar() : null,
+    pode(user, 'destravar') && book.status !== 'completo' ? destravar() : null,
     h('dl.kv',
       ...[['Data do carregamento', p1.data], ['Conferente', p1.conferente], ['OE', p1.oe], ['NNCs', (p1.nncs || []).join(' · ')], ['SIF', p1.sif ? 'Sim, DCPOA' : 'Não, laudo da Qualidade'],
         ['Pedidos/NF', p1.pedidos?.length ? `${p1.pedidos.length} (${fmt(p1.pedidos.reduce((t, r) => t + r.peso, 0))} kg)` : '—'], ['Combos', p1.combos?.length || '—']]
@@ -182,6 +192,28 @@ export async function livro(root, { go, id, user }) {
     await livro(root, { go, id, user });
   };
 
+  // pedido de exclusão de book completo
+  const gravaPedido = async (pedido, msg) => {
+    try {
+      await fila;
+      const novo = { ...book };
+      if (pedido) novo.exclusao = pedido; else delete novo.exclusao;
+      await store.saveBook(novo);
+      toast(msg);
+    } catch (e) { toast(e.message || String(e), true); }
+    await livro(root, { go, id, user });
+  };
+  const exclusao = {
+    baixar: onPdf,
+    pedir: () => gravaPedido({ quem: user.email, quando: new Date().toISOString() }, 'Pedido enviado ao administrador.'),
+    recusar: () => gravaPedido(null, 'Pedido recusado.'),
+    aprovar: async () => {
+      if (!confirm(`Excluir de vez o book OE ${p1.oe}? Fotos, documentos e histórico não voltam.`)) return;
+      try { await store.deleteBook(book.id); toast('Book excluído.'); go('#/acompanhamento'); }
+      catch (e) { toast(e.message || String(e), true); }
+    },
+  };
+
   // ---- slides
   let io;
   const strip = h('div.strip');
@@ -208,6 +240,6 @@ export async function livro(root, { go, id, user }) {
   };
   const slidesH = h('h2', 'Prévia do book');
 
-  root.replaceChildren(head, h('div.livro', h('div.main', ...[blocoFluxo({ book, user, mover }), resumo1, parte2, blocoRevisoes(book), historico].filter(Boolean)), h('div.main', h('section.blk', slidesH, grava ? botaoInformativos(book, salvar) : null, big, strip))));
-  drawHead(); drawDlg(); drawMemorial(); drawSlides();
+  root.replaceChildren(head, h('div.livro', h('div.main', ...[fluxo, resumo1, parte2, blocoRevisoes(book), historico].filter(Boolean)), h('div.main', h('section.blk', slidesH, grava ? botaoInformativos(book, salvar) : null, big, strip))));
+  drawHead(); drawFluxo(); drawDlg(); drawMemorial(); drawSlides();
 }

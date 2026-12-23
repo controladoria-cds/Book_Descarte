@@ -55,7 +55,7 @@ export async function acompanhamento(root, { go, user }) {
           h('td', h('strong', `${b.part1.cd} · ${b.part1.filial}`)),
           h('td.num', b.part1.oe),
           h('td.num', b.part1.data),
-          h('td', b.status === 'completo' ? h('span.ok', icon('check', 15), STATUS_TXT.completo) : h(b.status === 'retorno' ? 'strong.err' : 'span', STATUS_TXT[b.status] || b.status)),
+          h('td', b.status === 'completo' ? h('span.ok', icon('check', 15), STATUS_TXT.completo) : h(b.status === 'retorno' ? 'strong.err' : 'span', STATUS_TXT[b.status] || b.status), b.exclusao ? h('div.err', 'Exclusão solicitada') : null),
           h('td', h('div.prog', h('progress', { max: p.total, value: p.feitos }), h('span.num', `${p.feitos}/${p.total}`))),
           h('td.num.muted', b.updatedAt ? new Date(b.updatedAt).toLocaleDateString('pt-BR') : ''),
           admin ? h('td', b.status === 'completo' ? null : h('button.link.perigo', { type: 'button', 'aria-label': `Excluir book OE ${b.part1.oe}`, onclick: (e) => { e.stopPropagation(); excluir(b); } }, 'Excluir')) : null);

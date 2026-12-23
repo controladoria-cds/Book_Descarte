@@ -1,5 +1,5 @@
 // Bloco da etapa no book: análise da Controladoria, devolução para a Logística e assinatura.
-import { h, toast } from './dom.js';
+import { h, icon, toast } from './dom.js';
 import { pode } from './perfis.js';
 import { SECOES_P1 } from '../book/slides.js';
 
@@ -7,8 +7,8 @@ const ONDE = ['Dados do descarte', ...SECOES_P1.map((s) => `${s.n} ${s.t}`), 'Pe
 export const quando = (iso) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 export const listaErros = (d) => h('ul.erros', d.itens.map((i) => h('li', h('strong', i.onde), ` — ${i.texto}`)));
 
-// mover(status, registro) grava a mudança de etapa
-export function blocoFluxo({ book, user, mover }) {
+// mover(status, registro) grava a mudança de etapa; exclusao: { pedir, recusar, aprovar, baixar }
+export function blocoFluxo({ book, user, mover, exclusao }) {
   const analisa = pode(user, 'analisar');
   const bloco = (titulo, ...resto) => h('section.blk.fluxo', h('h2', titulo), ...resto);
   const registro = (tipo, extra) => ({ tipo, quando: new Date().toISOString(), quem: user.email, ...extra });
@@ -21,6 +21,23 @@ export function blocoFluxo({ book, user, mover }) {
   if (book.status === 'assinatura') {
     return bloco('Aguardando assinatura', h('p.muted', 'A parte 2 é liberada quando a assinatura voltar.'),
       analisa ? h('button.btn.primary.big', { type: 'button', onclick: () => confirm('A assinatura já voltou? A parte 2 será liberada.') && mover('aguardando', registro('assinado')) }, 'Assinatura recebida') : null);
+  }
+  if (book.status === 'assinatura2') {
+    return bloco('Aguardando assinatura final', h('p.muted', 'Depois da assinatura o book fica completo e não muda mais.'),
+      analisa ? h('button.btn.primary.big', { type: 'button', onclick: () => confirm('A assinatura final já voltou? O book será concluído.') && mover('completo', registro('finalizado')) }, 'Assinatura final recebida') : null);
+  }
+  if (book.status === 'completo') {
+    const p = book.exclusao;
+    if (p) {
+      return bloco('Exclusão solicitada', h('p.muted', `Pedida por ${p.quem} em ${quando(p.quando)}. Confira se o PDF está na pasta do servidor.`),
+        pode(user, 'excluir') ? h('div.acts', h('button.btn', { type: 'button', onclick: exclusao.recusar }, 'Recusar'), h('button.btn.primary', { type: 'button', onclick: exclusao.aprovar }, 'Aprovar e excluir'))
+          : h('p.muted', 'Aguardando o administrador aprovar.'));
+    }
+    if (!analisa) return null;
+    // o pedido só libera depois de baixar o PDF
+    const pedir = h('button.btn', { type: 'button', disabled: true, onclick: () => confirm('O PDF já está salvo na pasta do servidor? O pedido vai para o administrador.') && exclusao.pedir() }, 'Pedir exclusão');
+    const baixar = h('button.btn.primary', { type: 'button', onclick: async () => { if (await exclusao.baixar(baixar)) pedir.disabled = false; } }, icon('download'), 'Baixar PDF');
+    return bloco('Arquivar e liberar espaço', h('p.muted', 'Baixe o PDF, salve na pasta do servidor e peça a exclusão. Ela apaga o book do site e não tem volta.'), h('div.acts', baixar, pedir));
   }
   if (book.status !== 'analise') return null;
   if (!analisa) return bloco('Aguardando Análise Controladoria', h('p.muted', 'O book está em revisão. Se houver erro, ele volta para correção.'));
@@ -48,7 +65,7 @@ export function blocoFluxo({ book, user, mover }) {
     h('div.acts', h('button.btn', { type: 'button', onclick: marcar }, 'Marcar erro'), devolver, assinar));
 }
 
-const TIPOS = { devolvido: 'Devolvido para a Logística', corrigido: 'Corrigido e reenviado', enviado: 'Enviado para assinatura', assinado: 'Assinatura recebida' };
+const TIPOS = { devolvido: 'Devolvido para a Logística', corrigido: 'Corrigido e reenviado', enviado: 'Enviado para assinatura', assinado: 'Assinatura recebida', finalizado: 'Assinatura final recebida' };
 export const blocoRevisoes = (book) => ((book.revisoes || []).length ? h('section.blk',
   h('h2', 'Andamento'),
   h('ol.hist', [...book.revisoes].reverse().map((r) => h('li',

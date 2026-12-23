@@ -60,13 +60,6 @@ create table if not exists public.books (
   created_by uuid default auth.uid()
 );
 
--- os gatilhos saem antes de acertar os books antigos, para o acerto nao ser barrado
-drop trigger if exists books_trava_p1 on public.books;
-drop trigger if exists books_updated_at on public.books;
--- uma vez completo, nunca mais se apaga, mesmo que volte a aguardando
-alter table public.books add column if not exists ja_completo boolean not null default false;
-update public.books set ja_completo = true where status = 'completo' and not ja_completo;
-
 -- o navegador nao manda no que o banco confere: status dentro dos dados espelha a coluna,
 -- book novo nasce sem historico nem parte 2, e id/autor nao mudam
 create or replace function public.set_updated_at() returns trigger
@@ -75,20 +68,20 @@ begin
   new.updated_at = now();
   new.data = jsonb_set(new.data, '{status}', to_jsonb(new.status));
   if tg_op = 'INSERT' then
-    new.data = (new.data - '{historico,revisoes,devolucao}'::text[]) || '{"part2": {"assets": {}}}'::jsonb;
-    new.ja_completo = false;
+    new.data = (new.data - '{historico,revisoes,devolucao,exclusao}'::text[]) || '{"part2": {"assets": {}}}'::jsonb;
   else
     new.id = old.id;
     new.created_by = old.created_by;
-    new.ja_completo = old.ja_completo or old.status = 'completo' or new.status = 'completo';
   end if;
   return new;
 end $$;
+drop trigger if exists books_updated_at on public.books;
 create trigger books_updated_at before insert or update on public.books
 for each row execute function public.set_updated_at();
 
 -- Fluxo do book, tambem travado no banco:
---   analise (Controladoria) -> retorno (Logistica corrige) -> analise -> assinatura -> aguardando (parte 2) <-> completo
+--   analise (Controladoria) -> retorno (Logistica corrige) -> analise -> assinatura
+--   -> aguardando (parte 2) <-> assinatura2 (assinatura final) -> completo (nao muda mais)
 -- A parte 1 so muda no retorno, nas pendencias do carregamento, ou num destravamento que grave
 -- uma entrada nova no historico com motivo. Historico e revisoes so crescem.
 create or replace function public.trava_parte1() returns trigger
@@ -97,7 +90,7 @@ declare
   k text;
   n int;
   mudou boolean := new.status is distinct from old.status
-    and not (old.status in ('aguardando', 'completo') and new.status in ('aguardando', 'completo'));
+    and not (old.status in ('aguardando', 'assinatura2') and new.status in ('aguardando', 'assinatura2'));
 begin
   foreach k in array array['historico', 'revisoes'] loop
     n := jsonb_array_length(coalesce(old.data->k, '[]'));
@@ -121,22 +114,36 @@ begin
        (old.status = 'analise' and new.status in ('retorno', 'assinatura') and public.pode('analisar'))
     or (old.status = 'retorno' and new.status = 'analise' and public.pode('criar'))
     or (old.status = 'assinatura' and new.status = 'aguardando' and public.pode('analisar'))
-    or (old.status in ('aguardando', 'completo') and new.status in ('aguardando', 'completo')
+    or (old.status in ('aguardando', 'assinatura2') and new.status in ('aguardando', 'assinatura2')
         and (public.pode('criar') or public.pode('destravar')))
+    or (old.status = 'assinatura2' and new.status = 'completo' and public.pode('analisar'))
   ) then
     raise exception 'Seu perfil nao pode mudar o book para esta etapa';
   end if;
   if new.status = old.status and not (
        (old.status in ('analise', 'assinatura') and (public.pode('analisar') or public.pode('destravar')))
-    or (old.status in ('retorno', 'aguardando', 'completo') and (public.pode('criar') or public.pode('destravar')))
+    or (old.status in ('retorno', 'aguardando', 'assinatura2') and (public.pode('criar') or public.pode('destravar')))
+    or (old.status = 'completo' and (public.pode('criar') or public.pode('analisar') or public.pode('destravar') or public.pode('excluir')))
   ) then
     raise exception 'Book em analise: aguarde a Controladoria';
+  end if;
+  -- pedido de exclusao: a Controladoria pede (em seu nome) num book completo; o administrador tira se recusar
+  if old.data->'exclusao' is distinct from new.data->'exclusao' and not (
+       (old.status = 'completo' and old.data->'exclusao' is null and public.pode('analisar') and (new.data->'exclusao'->>'quem') is not distinct from (auth.jwt()->>'email'))
+    or (new.data->'exclusao' is null and public.pode('excluir'))
+  ) then
+    raise exception 'Seu perfil nao pede nem recusa a exclusao deste book';
   end if;
   -- parte 2 so depois da assinatura
   if old.status in ('analise', 'retorno', 'assinatura') and old.data->'part2' is distinct from new.data->'part2' then
     raise exception 'Parte 2 so depois da assinatura';
   end if;
 
+  -- completo so recebe o pedido de exclusao e o botao de slides informativos
+  if old.status = 'completo' and old.data - '{exclusao,semInformativos,updatedAt,status}'::text[]
+       is distinct from new.data - '{exclusao,semInformativos,updatedAt,status}'::text[] then
+    raise exception 'Book completo nao muda';
+  end if;
   n := jsonb_array_length(coalesce(old.data->'historico', '[]'));
   if jsonb_array_length(coalesce(new.data->'historico', '[]')) > n then
     if not public.pode('destravar') then
@@ -157,6 +164,7 @@ begin
   end if;
   return new;
 end $$;
+drop trigger if exists books_trava_p1 on public.books;
 create trigger books_trava_p1 before update on public.books
 for each row execute function public.trava_parte1();
 
@@ -170,10 +178,66 @@ create policy books_select on public.books for select to authenticated using (pu
 -- book novo sempre entra para analise
 create policy books_insert on public.books for insert to authenticated with check (public.pode('criar') and status = 'analise');
 create policy books_update on public.books for update to authenticated
-  using (public.pode('criar') or public.pode('analisar') or public.pode('destravar'))
-  with check (public.pode('criar') or public.pode('analisar') or public.pode('destravar'));
--- completo nunca se apaga (apagaria o historico)
-create policy books_delete on public.books for delete to authenticated using (public.pode('excluir') and status <> 'completo' and not ja_completo);
+  using (public.pode('criar') or public.pode('analisar') or public.pode('destravar') or public.pode('excluir'))
+  with check (public.pode('criar') or public.pode('analisar') or public.pode('destravar') or public.pode('excluir'));
+-- completo so se apaga com o pedido de exclusao da Controladoria
+create policy books_delete on public.books for delete to authenticated using (public.pode('excluir') and (status <> 'completo' or data->'exclusao' is not null));
+
+-- limite de books finalizados guardados (o administrador ajusta na tela Configuracoes)
+create table if not exists public.config (id int primary key default 1 check (id = 1), limite int not null default 3 check (limite between 1 and 500));
+insert into public.config (id) values (1) on conflict do nothing;
+alter table public.config enable row level security;
+drop policy if exists config_select on public.config;
+drop policy if exists config_update on public.config;
+create policy config_select on public.config for select to authenticated using (public.is_membro());
+create policy config_update on public.config for update to authenticated
+  using (exists (select 1 from public.membros where user_id = auth.uid() and perfil = 'admin'))
+  with check (exists (select 1 from public.membros where user_id = auth.uid() and perfil = 'admin'));
+
+grant select, update on public.config to authenticated;
+
+-- book novo: so abaixo do limite, e so se o anterior da filial ja estiver na assinatura final ou completo
+create or replace function public.trava_novo() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare maximo int;
+begin
+  select limite into maximo from public.config where id = 1 for update; -- um por vez
+  if (select count(*) from public.books where status in ('assinatura2', 'completo')) >= maximo then
+    raise exception 'Limite de % books finalizados: peca a exclusao de um antes de criar outro', maximo;
+  end if;
+  if exists (select 1 from public.books where status in ('analise', 'retorno', 'assinatura', 'aguardando')
+             and data->'part1'->>'filial' is not distinct from new.data->'part1'->>'filial') then
+    raise exception 'A filial ja tem um book em andamento';
+  end if;
+  return new;
+end $$;
+drop trigger if exists books_trava_novo on public.books;
+create trigger books_trava_novo before insert on public.books
+for each row execute function public.trava_novo();
+
+-- registro do que foi apagado depois de finalizado (ninguem edita)
+create table if not exists public.excluidos (
+  id uuid primary key, filial text, oe text, data_carregamento text,
+  pedido_por text, aprovado_por text, quando timestamptz not null default now()
+);
+alter table public.excluidos enable row level security;
+drop policy if exists excluidos_select on public.excluidos;
+create policy excluidos_select on public.excluidos for select to authenticated using (public.is_membro());
+grant select on public.excluidos to authenticated;
+create or replace function public.registra_exclusao() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if old.status = 'completo' then
+    insert into public.excluidos (id, filial, oe, data_carregamento, pedido_por, aprovado_por)
+    values (old.id, old.data->'part1'->>'filial', old.data->'part1'->>'oe', old.data->'part1'->>'data',
+            old.data->'exclusao'->>'quem', auth.jwt()->>'email')
+    on conflict (id) do nothing;
+  end if;
+  return old;
+end $$;
+drop trigger if exists books_registra_exclusao on public.books;
+create trigger books_registra_exclusao after delete on public.books
+for each row execute function public.registra_exclusao();
 
 -- Bucket privado para fotos/arquivos: caminho {bookId}/{assetId}
 insert into storage.buckets (id, name, public) values ('book-assets', 'book-assets', false)

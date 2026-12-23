@@ -9,12 +9,13 @@ import { acompanhamento } from './ui/acompanhamento.js';
 import { criacao } from './ui/criacao.js';
 import { livro } from './ui/livro.js';
 import { usuarios } from './ui/usuarios.js';
+import { config } from './ui/config.js';
 import { trocarSenha } from './ui/conta.js';
 import { pode, ehAdmin, podeEditar } from './ui/perfis.js';
 
 const app = document.getElementById('app');
 const go = (hash) => { location.hash = hash; };
-const MENU = [['acompanhamento', 'Acompanhamento', 'books'], ['criacao', 'Criação', 'novo', podeEditar], ['usuarios', 'Usuários', 'users', ehAdmin]];
+const MENU = [['acompanhamento', 'Acompanhamento', 'books'], ['criacao', 'Criação', 'novo', podeEditar], ['usuarios', 'Usuários', 'users', ehAdmin], ['config', 'Configurações', 'gear', ehAdmin]];
 const NOME = 'Book de Descarte CDs';
 const logo = (arq, alt) => h(`img.logo.${arq.split('.')[0]}`, { src: `${import.meta.env.BASE_URL}assets/${arq}`, alt });
 const marca = () => [logo('seara.svg', 'Seara'), logo('jbs.png', 'JBS'), h('span', NOME)];
@@ -80,6 +81,7 @@ async function render() {
   try {
     if (rota === 'senha' && !local) trocarSenha(view, { obrigatorio: user.trocarSenha, pronto: () => { if (location.hash === '#/acompanhamento') render(); else go('#/acompanhamento'); } });
     else if (rota === 'usuarios' && ehAdmin(user)) await usuarios(view, { eu: user });
+    else if (rota === 'config' && ehAdmin(user)) await config(view);
     else if (rota === 'criacao' && podeEditar(user)) await criacao(view, { go });
     else if (rota === 'livro' && id) {
       sessionStorage.removeItem(`destravar:${id}`); // voltar/cancelar exige novo motivo
@@ -89,7 +91,7 @@ async function render() {
       const motivo = sessionStorage.getItem(`destravar:${id}`); // só entra pelo botão "Destravar"
       // correção de book devolvido não pede motivo
       if (podeEditar(user) && (await store.getBook(id))?.status === 'retorno') await criacao(view, { go, id });
-      else if (motivo && pode(user, 'destravar')) await criacao(view, { go, id, motivo });
+      else if (motivo && pode(user, 'destravar') && (await store.getBook(id))?.status !== 'completo') await criacao(view, { go, id, motivo });
       else go(`#/livro/${id}`);
     }
     else await acompanhamento(view, { go, user });

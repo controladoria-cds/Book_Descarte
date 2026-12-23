@@ -9,3 +9,4 @@
 - `thumbs.js` desenho dos slides com cache e URL das fotos
 - `fluxo.js` (análise, devolução, assinatura no book).
 - `perfis.js`, `conta.js` (trocar senha), `usuarios.js` (só admin), `importar.js` (importação em lote).
+- `config.js` (só admin: limite de books e excluídos).
