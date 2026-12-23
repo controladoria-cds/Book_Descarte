@@ -130,7 +130,8 @@ fieldset.seg label { display: flex; gap: 8px; align-items: center; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0 0 12px; }
 .kv dt { color: var(--muted); } .kv dd { margin: 0; font-weight: 600; } .kv.tight { gap: 3px 18px; }
 dd.bad { color: var(--danger); }
-.obs { white-space: pre-line; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin: 10px 0 0; }
+.obs { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; margin: 10px 0 0; }
+.obs h3 { margin: 0 0 6px; } .obs p { margin: 0 0 10px; } .obs .kv { margin: 0; } .obs .kv + p { margin-top: 10px; }
 .memo { margin-top: 18px; }
 
 .bigpv { margin-bottom: 14px; } .bigpv canvas { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; display: block; }

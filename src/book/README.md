@@ -9,3 +9,4 @@
 - `historico.js` o que mudou na parte 1 destravada
 - `checklists.json` textos fixos dos checklists
 - `paralelo.js`: envio de várias fotos ao mesmo tempo.
+- `obs.js`: formata a observação do checklist.

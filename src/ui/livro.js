@@ -8,6 +8,7 @@ import { store } from '../store/index.js';
 import { statusDe, emParte2, STATUS_TXT, progressoP2 } from '../book/model.js';
 import { SECOES_P1, buildSlides } from '../book/slides.js';
 import { calcMemorial } from '../book/memorial.js';
+import { partesObs } from '../book/obs.js';
 import { parseDlg, fmt } from '../parse/tables.js';
 import { slideToCanvas } from '../book/render-canvas.js';
 import { makeEnv } from '../book/assets.js';
@@ -87,15 +88,17 @@ export async function livro(root, { go, id, user }) {
     h('ol.hist', [...book.historico].reverse().map((e) => h('li',
       h('strong', e.motivo), h('span.muted', ` · ${new Date(e.quando).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} · ${e.quem}`),
       h('ul', e.mudancas.map((m) => h('li', m))))))) : null;
+  const SITUACAO1 = { analise: 'Aguardando Análise', retorno: 'Retorno Logística', assinatura: 'Aguardando Assinatura' };
   const resumo1 = h('section.blk.locked',
-    h('h2', icon('lock', 16), 'Parte 1 — travada'),
+    h('h2', icon('lock', 16), `Primeira Parte: ${SITUACAO1[book.status] || 'Aprovada'}`),
     pode(user, 'destravar') ? destravar() : null,
     h('dl.kv',
       ...[['Data do carregamento', p1.data], ['Conferente', p1.conferente], ['OE', p1.oe], ['NNCs', (p1.nncs || []).join(' · ')], ['SIF', p1.sif ? 'Sim, DCPOA' : 'Não, laudo da Qualidade'],
         ['Pedidos/NF', p1.pedidos?.length ? `${p1.pedidos.length} (${fmt(p1.pedidos.reduce((t, r) => t + r.peso, 0))} kg)` : '—'], ['Combos', p1.combos?.length || '—']]
         .flatMap(([k, v]) => [h('dt', k), h('dd', String(v ?? '—'))])),
-    h('p.muted', SECOES_P1.filter((s) => (p1.assets[s.key] || []).length).map((s) => `${s.n} ${s.t}: ${p1.assets[s.key].length}`).join('  ·  ')),
-    p1.obs ? h('p.obs', p1.obs) : null,
+    p1.obs ? h('div.obs', h('h3', 'Observação'), partesObs(p1.obs).map((b) => (b.pares
+      ? h('dl.kv', b.pares.flatMap(([k, v]) => [h('dt', k), h('dd', v)]))
+      : h('p', b.texto)))) : null,
   );
 
   // ---- parte 2
@@ -153,7 +156,7 @@ export async function livro(root, { go, id, user }) {
     },
   }) : h('p.muted', 'Seu perfil não lança a parte 2.');
   const parte2 = !parte2Aberta
-    ? h('section.blk.locked', h('h2', icon('lock', 16), 'Parte 2 — bloqueada'), h('p.muted', 'Libera depois que o book for aprovado e a assinatura voltar.'))
+    ? h('section.blk.locked', h('h2', icon('lock', 16), 'Segunda Parte: Aguardando'), h('p.muted', 'Libera depois que o book for aprovado e a assinatura voltar.'))
     : h('section.blk',
     h('h2', 'Parte 2 — documentos pós-descarte'),
     juntos,
