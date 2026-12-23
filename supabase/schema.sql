@@ -89,7 +89,8 @@ drop policy if exists books_delete on public.books;
 create policy books_select on public.books for select to authenticated using (public.is_membro());
 create policy books_insert on public.books for insert to authenticated with check (public.meu_perfil() in ('admin', 'controladoria'));
 create policy books_update on public.books for update to authenticated using (public.meu_perfil() in ('admin', 'controladoria')) with check (public.meu_perfil() in ('admin', 'controladoria'));
--- sem policy de delete: apagar e reinserir o book apagaria o historico
+-- so o administrador apaga, e so book aguardando: completo nunca (apagaria o historico)
+create policy books_delete on public.books for delete to authenticated using (public.meu_perfil() = 'admin' and status = 'aguardando');
 
 -- Bucket privado para fotos/arquivos: caminho {bookId}/{assetId}
 insert into storage.buckets (id, name, public) values ('book-assets', 'book-assets', false)

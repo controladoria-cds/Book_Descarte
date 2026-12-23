@@ -1,7 +1,7 @@
 // Aba Acompanhamento: banco de books com filtro e progresso da parte 2.
-import { h, icon } from './dom.js';
+import { h, icon, toast } from './dom.js';
 import { store } from '../store/index.js';
-import { podeEditar } from './perfis.js';
+import { ehAdmin, podeEditar } from './perfis.js';
 import { progressoP2, STATUS_TXT } from '../book/model.js';
 
 const FILTROS = [['todos', 'Todos'], ['aguardando', 'Aguardando'], ['completo', 'Completos']];
@@ -10,6 +10,7 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,
 export async function acompanhamento(root, { go, user }) {
   const cria = podeEditar(user);
   root.replaceChildren(h('p.muted', 'Carregando…'));
+  const admin = ehAdmin(user);
   const livros = (await store.listBooks()).map((l) => l.data || l).filter((b) => b.part1);
   let filtro = 'todos';
   let busca = '';
@@ -24,6 +25,16 @@ export async function acompanhamento(root, { go, user }) {
     h('input.search', { type: 'search', placeholder: 'Buscar por OE, filial, conferente…', 'aria-label': 'Buscar', oninput: (e) => { busca = norm(e.target.value); draw(); } }),
   );
 
+  // só aguardando pode ser excluído; completo nunca
+  async function excluir(b) {
+    if (!confirm(`Excluir o book OE ${b.part1.oe || 'sem número'} (${b.part1.cd} · ${b.part1.filial})? Fotos, documentos e histórico são apagados e não voltam.`)) return;
+    try {
+      await store.deleteBook(b.id);
+      toast('Book excluído.');
+      await acompanhamento(root, { go, user });
+    } catch (e) { toast(e.message || String(e), true); }
+  }
+
   function draw() {
     const rows = livros
       .filter((b) => filtro === 'todos' || b.status === filtro)
@@ -36,16 +47,17 @@ export async function acompanhamento(root, { go, user }) {
       return;
     }
     tabela.replaceChildren(h('table.tbl',
-      h('thead', h('tr', ['CD / Filial', 'OE', 'Data', 'Situação', 'Parte 2', 'Atualizado'].map((t) => h('th', t)))),
+      h('thead', h('tr', ['CD / Filial', 'OE', 'Data', 'Situação', 'Parte 2', 'Atualizado', ...(admin ? [h('span.sr', 'Ações')] : [])].map((t) => h('th', t)))),
       h('tbody', rows.map((b) => {
         const p = progressoP2(b);
-        return h('tr.click', { tabindex: 0, onclick: () => go(`#/livro/${b.id}`), onkeydown: (e) => e.key === 'Enter' && go(`#/livro/${b.id}`) },
+        return h('tr.click', { tabindex: 0, onclick: () => go(`#/livro/${b.id}`), onkeydown: (e) => e.key === 'Enter' && e.target === e.currentTarget && go(`#/livro/${b.id}`) },
           h('td', h('strong', `${b.part1.cd} · ${b.part1.filial}`)),
           h('td.num', b.part1.oe),
           h('td.num', b.part1.data),
           h('td', b.status === 'completo' ? h('span.ok', icon('check', 15), STATUS_TXT.completo) : STATUS_TXT[b.status] || b.status),
           h('td', h('div.prog', h('progress', { max: p.total, value: p.feitos }), h('span.num', `${p.feitos}/${p.total}`))),
-          h('td.num.muted', b.updatedAt ? new Date(b.updatedAt).toLocaleDateString('pt-BR') : ''));
+          h('td.num.muted', b.updatedAt ? new Date(b.updatedAt).toLocaleDateString('pt-BR') : ''),
+          admin ? h('td', b.status !== 'aguardando' ? null : h('button.link.perigo', { type: 'button', 'aria-label': `Excluir book OE ${b.part1.oe}`, onclick: (e) => { e.stopPropagation(); excluir(b); } }, 'Excluir')) : null);
       }))));
   }
 

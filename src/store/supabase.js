@@ -70,10 +70,12 @@ export default {
     return book;
   },
   async deleteBook(id) {
+    // a linha primeiro: se o banco recusar, as fotos continuam lá
+    const del = ok(await sb.from('books').delete().eq('id', id).select('id'));
+    if (!del.length) throw new Error('O banco não deixou excluir: o book já está completo ou falta rodar supabase/schema.sql.');
     const files = ok(await bucket().list(id, { limit: 1000 }));
     if (files.length) ok(await bucket().remove(files.map((f) => `${id}/${f.name}`)));
     for (const f of files) this._drop(`${id}/${f.name}`);
-    ok(await sb.from('books').delete().eq('id', id));
   },
 
   async putAsset(bookId, blob, { name, w, h } = {}) {
