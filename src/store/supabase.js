@@ -1,5 +1,6 @@
 // Backend Supabase: auth e-mail/senha, tabela books, bucket privado book-assets.
 import { createClient } from '@supabase/supabase-js';
+import { comPerfil, PADRAO } from '../ui/perfis.js';
 
 const sb = createClient(new URL(import.meta.env.VITE_SUPABASE_URL).origin, /* aceita secret colado com /rest/v1/ */ import.meta.env.VITE_SUPABASE_ANON_KEY);
 const bucket = () => sb.storage.from('book-assets');
@@ -7,17 +8,23 @@ const urls = new Map(); // `${bookId}/${assetId}` -> objectURL
 
 const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
 let cache = null; // perfil do usuário logado
+// sem a tabela (schema.sql novo não rodado) valem os perfis padrão
+async function perfis() {
+  const { data, error } = await sb.from('perfis').select('id,nome,pode,sistema').order('sistema', { ascending: false }).order('nome');
+  return error || !data?.length ? PADRAO : data;
+}
 async function pub(u) {
   if (!u) return (cache = null);
   if (cache?.id === u.id) return cache;
   const { data, error } = await sb.from('membros').select('perfil,nome,trocar_senha').eq('user_id', u.id).maybeSingle();
   // 42703 = banco ainda sem as colunas de perfil (schema.sql novo não rodado): mantém o acesso antigo; quem barra é o RLS
   if (error && error.code !== '42703') throw new Error(error.message);
-  cache = { id: u.id, email: u.email, perfil: error ? 'admin' : data?.perfil || null, nome: data?.nome || '', trocarSenha: !!data?.trocar_senha };
+  cache = comPerfil({ id: u.id, email: u.email, perfil: error ? 'admin' : data?.perfil || null, nome: data?.nome || '', trocarSenha: !!data?.trocar_senha }, await perfis());
   return cache;
 }
 
 export default {
+  perfis,
   async getUser() { const { data } = await sb.auth.getSession(); return pub(data.session?.user); },
   async signIn(email, senha) {
     const { data, error } = await sb.auth.signInWithPassword({ email, password: senha });

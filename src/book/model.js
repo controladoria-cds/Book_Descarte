@@ -9,7 +9,7 @@ export const P2_ITENS = [
 
 export const novoBook = () => ({
   id: crypto.randomUUID(),
-  status: 'aguardando',
+  status: 'analise',
   part1: { cd: 'CD ITAJAÍ', filial: '573', sif: true, assets: {}, pedidos: [], combos: [], resumo: null },
   part2: { assets: {} },
 });
@@ -21,4 +21,6 @@ export function faltaP2(b) {
 }
 export const progressoP2 = (b) => ({ feitos: P2_ITENS.length - faltaP2(b).length, total: P2_ITENS.length });
 export const statusDe = (b) => (faltaP2(b).length ? 'aguardando' : 'completo');
-export const STATUS_TXT = { aguardando: 'Aguardando parte 2', completo: 'Completo' };
+export const STATUS_TXT = { analise: 'Aguardando Análise Controladoria', retorno: 'Retorno Logística', assinatura: 'Aguardando assinatura', aguardando: 'Aguardando parte 2', completo: 'Completo' };
+// parte 2 (e o cálculo aguardando/completo) só depois que a assinatura voltou
+export const emParte2 = (b) => b.status === 'aguardando' || b.status === 'completo';

@@ -1,5 +1,6 @@
 // Backend local: IndexedDB (idb-keyval). Auth fake.
 import { createStore, get, set, del, keys, delMany } from 'idb-keyval';
+import { comPerfil, PADRAO } from '../ui/perfis.js';
 
 const db = createStore('book-descarte', 'kv');
 const user = { id: 'local', email: 'local' };
@@ -12,7 +13,8 @@ const ak = (b, a) => `asset:${b}/${a}`;
 
 export default {
   // modo local não tem segurança: o perfil pode ser simulado (testes) em localStorage.perfilLocal
-  async getUser() { return { ...user, perfil: localStorage.getItem('perfilLocal') || 'admin' }; },
+  async perfis() { return PADRAO; },
+  async getUser() { return comPerfil({ ...user, perfil: localStorage.getItem('perfilLocal') || 'admin' }); },
   async trocarSenha() { throw new Error('Modo local não tem senha.'); },
   async usuarios() { throw new Error('Usuários só existem com o Supabase ligado.'); },
   async signIn() { listeners.forEach((cb) => cb(user)); return user; },

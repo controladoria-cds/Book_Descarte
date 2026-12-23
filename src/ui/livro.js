@@ -2,9 +2,10 @@
 import { h, icon, download, toast } from './dom.js';
 import { dropzone, docField, field } from './widgets.js';
 import { importarJuntos } from './importar.js';
-import { ehAdmin, podeEditar } from './perfis.js';
+import { pode } from './perfis.js';
+import { blocoFluxo, blocoRevisoes } from './fluxo.js';
 import { store } from '../store/index.js';
-import { statusDe, STATUS_TXT, progressoP2, P2_ITENS } from '../book/model.js';
+import { statusDe, emParte2, STATUS_TXT, progressoP2 } from '../book/model.js';
 import { SECOES_P1, buildSlides } from '../book/slides.js';
 import { calcMemorial } from '../book/memorial.js';
 import { parseDlg, fmt } from '../parse/tables.js';
@@ -14,9 +15,12 @@ import { exportPdf, exportPptxBook, nomeArquivo } from '../book/export.js';
 import { botaoInformativos } from './slidepanel.js';
 
 export async function livro(root, { go, id, user }) {
-  const edita = podeEditar(user);
   const book = await store.getBook(id);
   if (!book) { root.replaceChildren(h('p', 'Book não encontrado.'), h('a', { href: '#/acompanhamento' }, 'Voltar')); return; }
+  const parte2Aberta = emParte2(book);
+  const edita = pode(user, 'criar') && parte2Aberta; // parte 2 só depois da assinatura
+  // quem pode gravar algo no book nesta etapa (o banco confere de novo)
+  const grava = pode(user, 'destravar') || pode(user, ['analise', 'assinatura'].includes(book.status) ? 'analisar' : 'criar');
   const p1 = book.part1;
   const p2 = (book.part2 ||= { assets: {} });
   p2.assets ||= {};
@@ -25,7 +29,7 @@ export async function livro(root, { go, id, user }) {
   let t;
   let fila = Promise.resolve(); // um salvamento por vez: dois juntos dariam falso "alterado por outra pessoa"
   const salvar = () => {
-    book.status = statusDe(book);
+    if (parte2Aberta) book.status = statusDe(book);
     clearTimeout(t);
     salvo.textContent = 'Salvando…';
     t = setTimeout(() => { fila = fila.then(async () => {
@@ -40,7 +44,7 @@ export async function livro(root, { go, id, user }) {
     const p = progressoP2(book);
     head.replaceChildren(
       h('div', h('a.back', { href: '#/acompanhamento' }, icon('back', 16), 'Books'), h('h1', `${p1.cd} · ${p1.filial} — OE ${p1.oe}`),
-        h('p.muted', `${STATUS_TXT[book.status]} · parte 2: ${p.feitos} de ${p.total} · `, salvo)),
+        h('p.muted', `${STATUS_TXT[book.status] || book.status}${emParte2(book) ? ` · parte 2: ${p.feitos} de ${p.total}` : ''} · `, salvo)),
       h('div.acts', btn('PPTX', 'download', onPptx), btn('PDF', 'download', onPdf)),
     );
   };
@@ -85,7 +89,7 @@ export async function livro(root, { go, id, user }) {
       h('ul', e.mudancas.map((m) => h('li', m))))))) : null;
   const resumo1 = h('section.blk.locked',
     h('h2', icon('lock', 16), 'Parte 1 — travada'),
-    ehAdmin(user) ? destravar() : null,
+    pode(user, 'destravar') ? destravar() : null,
     h('dl.kv',
       ...[['Data do carregamento', p1.data], ['Conferente', p1.conferente], ['OE', p1.oe], ['NNCs', (p1.nncs || []).join(' · ')], ['SIF', p1.sif ? 'Sim, DCPOA' : 'Não, laudo da Qualidade'],
         ['Pedidos/NF', p1.pedidos?.length ? `${p1.pedidos.length} (${fmt(p1.pedidos.reduce((t, r) => t + r.peso, 0))} kg)` : '—'], ['Combos', p1.combos?.length || '—']]
@@ -147,8 +151,10 @@ export async function livro(root, { go, id, user }) {
       for (const [k, refs] of Object.entries(novos)) p2.assets[k] = [...(p2.assets[k] || []), ...refs];
       drawDocs2(); salvar();
     },
-  }) : h('p.muted', 'Seu perfil é só de consulta.');
-  const parte2 = h('section.blk',
+  }) : h('p.muted', 'Seu perfil não lança a parte 2.');
+  const parte2 = !parte2Aberta
+    ? h('section.blk.locked', h('h2', icon('lock', 16), 'Parte 2 — bloqueada'), h('p.muted', 'Libera depois que o book for aprovado e a assinatura voltar.'))
+    : h('section.blk',
     h('h2', 'Parte 2 — documentos pós-descarte'),
     juntos,
     edita ? h('p.muted', 'Ou importe um por um.') : null,
@@ -158,6 +164,20 @@ export async function livro(root, { go, id, user }) {
     faltaPend.length && edita ? h('div', h('h3', 'Pendências do carregamento (slides “aguardando”)'),
       h('div.docs', faltaPend.map((k) => D2(k, SECOES_P1.find((s) => s.key === k).t, 'Só preenche o espaço vazio; o resto da parte 1 não muda', p1.assets, true)))) : null,
   );
+
+  // ---- etapa do fluxo
+  const mover = async (status, registro, devolucao) => {
+    root.inert = true;
+    try {
+      await fila;
+      const novo = { ...book, status, revisoes: [...(book.revisoes || []), registro] };
+      if (devolucao) novo.devolucao = devolucao; else delete novo.devolucao;
+      await store.saveBook(novo);
+      toast(STATUS_TXT[status]);
+    } catch (e) { toast(e.message || String(e), true); }
+    root.inert = false;
+    await livro(root, { go, id, user });
+  };
 
   // ---- slides
   let io;
@@ -185,6 +205,6 @@ export async function livro(root, { go, id, user }) {
   };
   const slidesH = h('h2', 'Prévia do book');
 
-  root.replaceChildren(head, h('div.livro', h('div.main', resumo1, parte2, historico), h('div.main', h('section.blk', slidesH, edita ? botaoInformativos(book, salvar) : null, big, strip))));
+  root.replaceChildren(head, h('div.livro', h('div.main', ...[blocoFluxo({ book, user, mover }), resumo1, parte2, blocoRevisoes(book), historico].filter(Boolean)), h('div.main', h('section.blk', slidesH, grava ? botaoInformativos(book, salvar) : null, big, strip))));
   drawHead(); drawDlg(); drawMemorial(); drawSlides();
 }

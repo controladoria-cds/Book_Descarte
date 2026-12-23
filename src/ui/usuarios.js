@@ -1,12 +1,11 @@
 // Aba Usuários (só admin): lista com busca e filtro; o painel ao lado cria ou edita.
 import { h, toast } from './dom.js';
 import { field } from './widgets.js';
-import { PERFIS } from './perfis.js';
+import { PERMISSOES, PADRAO, ehDono } from './perfis.js';
 import { store } from '../store/index.js';
 
 // sem caracteres que se confundem (0/O, 1/l/I)
 const provisoria = () => Array.from(crypto.getRandomValues(new Uint32Array(10)), (n) => 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n % 55]).join('');
-const opcoes = (atual) => Object.entries(PERFIS).map(([v, t]) => h('option', { value: v, selected: v === atual }, t));
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const iniciais = (s) => s.split(/[\s.@_-]+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('');
 function acesso(iso) {
@@ -21,6 +20,10 @@ export async function usuarios(root, { eu }) {
   let busca = '';
   let filtro = 'todos';
   let editando = null;
+  let perfis = PADRAO;
+  let perfilEdit = null; // perfil aberto no painel: {} = novo
+  const nomes = () => Object.fromEntries(perfis.map((p) => [p.id, p.nome]));
+  const opcoes = (atual) => perfis.map((p) => h('option', { value: p.id, selected: p.id === atual }, p.nome));
 
   const aviso = h('div.blk.aviso', { hidden: true, role: 'status' });
   const lista = h('div', h('p.muted.ufiltro', 'Carregando…'));
@@ -38,7 +41,7 @@ export async function usuarios(root, { eu }) {
     catch (e) { toast(e.message || String(e), true); return false; }
   };
 
-  const editar = (u) => { editando = u; desenharPainel(); desenharLista(); painel.querySelector('input').focus(); };
+  const editar = (u) => { perfilEdit = null; editando = u; desenharPainel(); desenharLista(); painel.querySelector('input').focus(); };
   const excluir = (u) => confirm(`Excluir o usuário ${u.email}? Ele perde o acesso ao site.`) && agir(async () => {
     await store.usuarios('remover', { id: u.user_id });
     if (editando?.user_id === u.user_id) { editando = null; desenharPainel(); }
@@ -55,7 +58,7 @@ export async function usuarios(root, { eu }) {
       h('tbody', vis.map((u) => h('tr', { class: editando?.user_id === u.user_id ? 'sel' : null },
         h('td', h('div.pessoa', h('span.avatar', { 'aria-hidden': 'true' }, iniciais(u.nome || u.email)),
           h('span', h('strong', u.nome || 'Sem nome'), h('span.muted', u.email)))),
-        h('td', PERFIS[u.perfil], u.trocar_senha ? h('div.muted', 'senha provisória') : null),
+        h('td', nomes()[u.perfil] || u.perfil, u.trocar_senha ? h('div.muted', 'senha provisória') : null),
         h('td.muted', acesso(u.ultimo_acesso)),
         h('td', h('div.acoes', u.user_id === eu.id ? h('span.muted', 'Você') : null,
           h('button.link', { type: 'button', 'aria-label': `Editar ${u.email}`, onclick: () => editar(u) }, 'Editar'),
@@ -64,14 +67,43 @@ export async function usuarios(root, { eu }) {
 
   function desenharFiltros() {
     total.textContent = rows.length;
-    filtros.replaceChildren(h('div.seg', [['todos', 'Todos'], ...Object.entries(PERFIS)].map(([v, t]) =>
+    filtros.replaceChildren(h('div.seg', [['todos', 'Todos'], ...Object.entries(nomes())].map(([v, t]) =>
       h('button', { type: 'button', 'aria-pressed': String(v === filtro), onclick: () => { filtro = v; desenharFiltros(); desenharLista(); } },
         t, h('span.count', String(v === 'todos' ? rows.length : rows.filter((u) => u.perfil === v).length))))));
   }
 
   const fechar = () => { editando = null; desenharPainel(); desenharLista(); };
 
+  // criar e alterar perfis: só o responsável do sistema
+  function painelPerfil() {
+    const p = perfilEdit;
+    const nome = h('input', { type: 'text', required: true, maxlength: 40, autocomplete: 'off', value: p.nome || '' });
+    const marcas = Object.entries(PERMISSOES).map(([v, t]) => h('label.marcar', h('input', { type: 'checkbox', value: v, checked: p.pode?.includes(v) }), t));
+    const btn = h('button.btn.primary.big', { type: 'submit' }, p.id ? 'Salvar perfil' : 'Criar perfil');
+    const proprios = perfis.filter((x) => !x.sistema);
+    painel.replaceChildren(h('form.blk.uform', {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        btn.disabled = true;
+        const ok = await agir(async () => {
+          await store.usuarios('perfil_salvar', { id: p.id, nome: nome.value.trim(), pode: marcas.map((m) => m.firstChild).filter((c) => c.checked).map((c) => c.value) });
+          toast('Perfil salvo.');
+        });
+        if (ok) { perfilEdit = {}; desenharPainel(); } else btn.disabled = false;
+      },
+    },
+    h('h2', p.id ? 'Editar perfil' : 'Novo perfil'),
+    field('Nome do perfil', nome),
+    h('fieldset', h('legend', 'O que pode fazer'), h('p.muted', 'Todo perfil consulta e exporta.'), marcas),
+    btn,
+    proprios.length ? h('ul.perfis-l', proprios.map((x) => h('li', h('span', x.nome),
+      h('button.link', { type: 'button', 'aria-label': `Editar perfil ${x.nome}`, onclick: () => { perfilEdit = x; desenharPainel(); } }, 'Editar'),
+      h('button.link.perigo', { type: 'button', 'aria-label': `Excluir perfil ${x.nome}`, onclick: () => confirm(`Excluir o perfil ${x.nome}?`) && agir(async () => { await store.usuarios('perfil_excluir', { id: x.id }); perfilEdit = {}; desenharPainel(); toast('Perfil excluído.'); }) }, 'Excluir')))) : null,
+    h('div.uacts', h('button.link', { type: 'button', onclick: () => { perfilEdit = null; desenharPainel(); } }, 'Fechar'))));
+  }
+
   function desenharPainel() {
+    if (perfilEdit) return painelPerfil();
     const u = editando;
     const proprio = u?.user_id === eu.id; // no próprio cadastro só o nome muda
     const nome = h('input', { type: 'text', required: true, autocomplete: 'off', value: u?.nome || '' });
@@ -111,14 +143,14 @@ export async function usuarios(root, { eu }) {
   }
 
   async function carregar() {
-    try { rows = await store.usuarios('listar'); }
+    try { [rows, perfis] = [await store.usuarios('listar'), await store.perfis()]; }
     catch (e) { return lista.replaceChildren(h('p.err.ufiltro', e.message)); }
     desenharFiltros();
     desenharLista();
   }
 
   desenharPainel();
-  root.replaceChildren(h('div.page-h', h('h1', 'Usuários')), aviso,
+  root.replaceChildren(h('div.page-h', h('h1', 'Usuários'), ehDono(eu) ? h('button.btn.primary', { type: 'button', onclick: () => { editando = null; perfilEdit = {}; desenharPainel(); desenharLista(); painel.querySelector('input').focus(); } }, 'Criar perfil') : null), aviso,
     h('div.ugrid',
       h('section.card',
         h('div.bar', h('h2', 'Equipe', total), h('input.search', { type: 'search', placeholder: 'Buscar nome ou e-mail…', 'aria-label': 'Buscar usuário', oninput: (e) => { busca = norm(e.target.value); desenharLista(); } })),

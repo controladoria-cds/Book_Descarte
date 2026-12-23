@@ -4,27 +4,49 @@
 -- Acesso so para quem esta em public.membros. Quem ja era membro antes dos perfis vira admin.
 
 create table if not exists public.membros (user_id uuid primary key references auth.users on delete cascade);
-alter table public.membros add column if not exists perfil text check (perfil in ('admin', 'controladoria', 'consultor'));
+alter table public.membros add column if not exists perfil text;
 alter table public.membros add column if not exists nome text not null default '';
 alter table public.membros add column if not exists email text not null default '';
 alter table public.membros add column if not exists trocar_senha boolean not null default false;
+
+-- perfis e o que cada um pode: criar | analisar | destravar | excluir
+create table if not exists public.perfis (
+  id text primary key,
+  nome text not null unique,
+  pode text[] not null default '{}',
+  sistema boolean not null default false
+);
+insert into public.perfis (id, nome, pode, sistema) values
+  ('admin', 'Administrador', '{criar,analisar,destravar,excluir}', true),
+  ('controladoria', 'Controladoria', '{criar,analisar}', true),
+  ('logistica', 'Logística', '{criar}', true),
+  ('consultor', 'Consultor', '{}', true)
+on conflict (id) do update set nome = excluded.nome, pode = excluded.pode, sistema = true;
+
 update public.membros set perfil = 'admin' where perfil is null;
 update public.membros m set email = u.email from auth.users u where u.id = m.user_id and m.email = '';
 alter table public.membros alter column perfil set default 'consultor';
 alter table public.membros alter column perfil set not null;
+alter table public.membros drop constraint if exists membros_perfil_check;
+alter table public.membros drop constraint if exists membros_perfil_fk;
+alter table public.membros add constraint membros_perfil_fk foreign key (perfil) references public.perfis (id);
 alter table public.membros enable row level security;
 
 create or replace function public.is_membro() returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.membros where user_id = auth.uid()) $$;
 
-create or replace function public.meu_perfil() returns text
+create or replace function public.pode(acao text) returns boolean
 language sql stable security definer set search_path = public as $$
-  select perfil from public.membros where user_id = auth.uid() $$;
+  select exists (select 1 from public.membros m join public.perfis p on p.id = m.perfil
+    where m.user_id = auth.uid() and acao = any (p.pode)) $$;
 
--- cada um le so a propria linha; alterar membros e so pela Edge Function (service role)
+-- cada um le so a propria linha; alterar membros e perfis e so pela Edge Function (service role)
 drop policy if exists membros_proprio on public.membros;
 create policy membros_proprio on public.membros for select to authenticated using (user_id = auth.uid());
+alter table public.perfis enable row level security;
+drop policy if exists perfis_select on public.perfis;
+create policy perfis_select on public.perfis for select to authenticated using (public.is_membro());
 
 create or replace function public.senha_trocada() returns void
 language sql security definer set search_path = public as $$
@@ -38,45 +60,103 @@ create table if not exists public.books (
   created_by uuid default auth.uid()
 );
 
+-- os gatilhos saem antes de acertar os books antigos, para o acerto nao ser barrado
+drop trigger if exists books_trava_p1 on public.books;
+drop trigger if exists books_updated_at on public.books;
+-- uma vez completo, nunca mais se apaga, mesmo que volte a aguardando
+alter table public.books add column if not exists ja_completo boolean not null default false;
+update public.books set ja_completo = true where status = 'completo' and not ja_completo;
+
+-- o navegador nao manda no que o banco confere: status dentro dos dados espelha a coluna,
+-- book novo nasce sem historico nem parte 2, e id/autor nao mudam
 create or replace function public.set_updated_at() returns trigger
 language plpgsql as $$
-begin new.updated_at = now(); return new; end $$;
-
-drop trigger if exists books_updated_at on public.books;
-create trigger books_updated_at before update on public.books
+begin
+  new.updated_at = now();
+  new.data = jsonb_set(new.data, '{status}', to_jsonb(new.status));
+  if tg_op = 'INSERT' then
+    new.data = (new.data - '{historico,revisoes,devolucao}'::text[]) || '{"part2": {"assets": {}}}'::jsonb;
+    new.ja_completo = false;
+  else
+    new.id = old.id;
+    new.created_by = old.created_by;
+    new.ja_completo = old.ja_completo or old.status = 'completo' or new.status = 'completo';
+  end if;
+  return new;
+end $$;
+create trigger books_updated_at before insert or update on public.books
 for each row execute function public.set_updated_at();
 
--- Parte 1 travada tambem no banco: depois de criada, so as pendencias do carregamento, ou um
--- destravamento (so admin) que grave uma entrada nova no historico com motivo. O historico so cresce.
+-- Fluxo do book, tambem travado no banco:
+--   analise (Controladoria) -> retorno (Logistica corrige) -> analise -> assinatura -> aguardando (parte 2) <-> completo
+-- A parte 1 so muda no retorno, nas pendencias do carregamento, ou num destravamento que grave
+-- uma entrada nova no historico com motivo. Historico e revisoes so crescem.
 create or replace function public.trava_parte1() returns trigger
 language plpgsql as $$
 declare
-  h0 jsonb := coalesce(old.data->'historico', '[]');
-  h1 jsonb := coalesce(new.data->'historico', '[]');
-  n int := jsonb_array_length(coalesce(old.data->'historico', '[]'));
+  k text;
+  n int;
+  mudou boolean := new.status is distinct from old.status
+    and not (old.status in ('aguardando', 'completo') and new.status in ('aguardando', 'completo'));
 begin
-  if (select coalesce(jsonb_agg(e order by i), '[]') from jsonb_array_elements(h1) with ordinality x(e, i) where i <= n) <> h0 then
-    raise exception 'Historico nao pode ser alterado';
-  end if;
-  if jsonb_array_length(h1) > n then
-    if public.meu_perfil() is distinct from 'admin' then
-      raise exception 'So o administrador destrava a parte 1';
+  foreach k in array array['historico', 'revisoes'] loop
+    n := jsonb_array_length(coalesce(old.data->k, '[]'));
+    if (select coalesce(jsonb_agg(e order by i), '[]') from jsonb_array_elements(coalesce(new.data->k, '[]')) with ordinality x(e, i) where i <= n)
+       <> coalesce(old.data->k, '[]') then
+      raise exception 'Historico nao pode ser alterado';
     end if;
-    if length(trim(coalesce(h1->-1->>'motivo', ''))) >= 5 and h1->-1->>'quem' = auth.jwt()->>'email' then
+    -- entrada nova so em nome de quem esta logado
+    if exists (select 1 from jsonb_array_elements(coalesce(new.data->k, '[]')) with ordinality x(e, i)
+               where i > n and e->>'quem' is distinct from auth.jwt()->>'email') then
+      raise exception 'Historico so em nome do proprio usuario';
+    end if;
+  end loop;
+  -- toda mudanca de etapa deixa exatamente um registro no andamento
+  if jsonb_array_length(coalesce(new.data->'revisoes', '[]')) - jsonb_array_length(coalesce(old.data->'revisoes', '[]'))
+     <> (case when mudou then 1 else 0 end) then
+    raise exception 'Registro do andamento invalido';
+  end if;
+
+  if new.status is distinct from old.status and not (
+       (old.status = 'analise' and new.status in ('retorno', 'assinatura') and public.pode('analisar'))
+    or (old.status = 'retorno' and new.status = 'analise' and public.pode('criar'))
+    or (old.status = 'assinatura' and new.status = 'aguardando' and public.pode('analisar'))
+    or (old.status in ('aguardando', 'completo') and new.status in ('aguardando', 'completo')
+        and (public.pode('criar') or public.pode('destravar')))
+  ) then
+    raise exception 'Seu perfil nao pode mudar o book para esta etapa';
+  end if;
+  if new.status = old.status and not (
+       (old.status in ('analise', 'assinatura') and (public.pode('analisar') or public.pode('destravar')))
+    or (old.status in ('retorno', 'aguardando', 'completo') and (public.pode('criar') or public.pode('destravar')))
+  ) then
+    raise exception 'Book em analise: aguarde a Controladoria';
+  end if;
+  -- parte 2 so depois da assinatura
+  if old.status in ('analise', 'retorno', 'assinatura') and old.data->'part2' is distinct from new.data->'part2' then
+    raise exception 'Parte 2 so depois da assinatura';
+  end if;
+
+  n := jsonb_array_length(coalesce(old.data->'historico', '[]'));
+  if jsonb_array_length(coalesce(new.data->'historico', '[]')) > n then
+    if not public.pode('destravar') then
+      raise exception 'Seu perfil nao destrava a parte 1';
+    end if;
+    if length(trim(coalesce(new.data->'historico'->-1->>'motivo', ''))) >= 5 and new.data->'historico'->-1->>'quem' = auth.jwt()->>'email' then
       return new;
     end if;
   end if;
+  if old.status = 'retorno' and public.pode('criar') then return new; end if;
   if (old.data->'part1') - 'assets' is distinct from (new.data->'part1') - 'assets'
      or (old.data->'part1'->'assets') - '{veiculoBalanca,histExpedicao}'::text[]
         is distinct from (new.data->'part1'->'assets') - '{veiculoBalanca,histExpedicao}'::text[]
-     -- as duas pendências só recebem arquivos; o que já entrou não sai sem destravar
-     or exists (select 1 from unnest(array['veiculoBalanca', 'histExpedicao']) k
-       where not coalesce(new.data->'part1'->'assets'->k, '[]') @> coalesce(old.data->'part1'->'assets'->k, '[]')) then
+     -- as duas pendencias so recebem arquivos; o que ja entrou nao sai sem destravar
+     or exists (select 1 from unnest(array['veiculoBalanca', 'histExpedicao']) a
+       where not coalesce(new.data->'part1'->'assets'->a, '[]') @> coalesce(old.data->'part1'->'assets'->a, '[]')) then
     raise exception 'Parte 1 travada';
   end if;
   return new;
 end $$;
-drop trigger if exists books_trava_p1 on public.books;
 create trigger books_trava_p1 before update on public.books
 for each row execute function public.trava_parte1();
 
@@ -87,10 +167,13 @@ drop policy if exists books_insert on public.books;
 drop policy if exists books_update on public.books;
 drop policy if exists books_delete on public.books;
 create policy books_select on public.books for select to authenticated using (public.is_membro());
-create policy books_insert on public.books for insert to authenticated with check (public.meu_perfil() in ('admin', 'controladoria'));
-create policy books_update on public.books for update to authenticated using (public.meu_perfil() in ('admin', 'controladoria')) with check (public.meu_perfil() in ('admin', 'controladoria'));
--- so o administrador apaga, e so book aguardando: completo nunca (apagaria o historico)
-create policy books_delete on public.books for delete to authenticated using (public.meu_perfil() = 'admin' and status = 'aguardando');
+-- book novo sempre entra para analise
+create policy books_insert on public.books for insert to authenticated with check (public.pode('criar') and status = 'analise');
+create policy books_update on public.books for update to authenticated
+  using (public.pode('criar') or public.pode('analisar') or public.pode('destravar'))
+  with check (public.pode('criar') or public.pode('analisar') or public.pode('destravar'));
+-- completo nunca se apaga (apagaria o historico)
+create policy books_delete on public.books for delete to authenticated using (public.pode('excluir') and status <> 'completo' and not ja_completo);
 
 -- Bucket privado para fotos/arquivos: caminho {bookId}/{assetId}
 insert into storage.buckets (id, name, public) values ('book-assets', 'book-assets', false)
@@ -101,6 +184,10 @@ drop policy if exists assets_insert on storage.objects;
 drop policy if exists assets_update on storage.objects;
 drop policy if exists assets_delete on storage.objects;
 create policy assets_select on storage.objects for select to authenticated using (bucket_id = 'book-assets' and public.is_membro());
-create policy assets_insert on storage.objects for insert to authenticated with check (bucket_id = 'book-assets' and public.meu_perfil() in ('admin', 'controladoria'));
-create policy assets_update on storage.objects for update to authenticated using (bucket_id = 'book-assets' and public.meu_perfil() = 'admin') with check (bucket_id = 'book-assets' and public.meu_perfil() = 'admin');
-create policy assets_delete on storage.objects for delete to authenticated using (bucket_id = 'book-assets' and public.meu_perfil() = 'admin');
+create policy assets_insert on storage.objects for insert to authenticated with check (bucket_id = 'book-assets' and (public.pode('criar') or public.pode('destravar')));
+-- sem policy de update: arquivo enviado nao e sobrescrito
+create policy assets_delete on storage.objects for delete to authenticated using (bucket_id = 'book-assets' and public.pode('excluir')
+  and not exists (select 1 from public.books b where b.id::text = split_part(name, '/', 1) and b.status = 'completo'));
+
+-- funcao antiga, sem uso
+drop function if exists public.meu_perfil();

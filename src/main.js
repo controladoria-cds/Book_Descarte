@@ -10,7 +10,7 @@ import { criacao } from './ui/criacao.js';
 import { livro } from './ui/livro.js';
 import { usuarios } from './ui/usuarios.js';
 import { trocarSenha } from './ui/conta.js';
-import { PERFIS, ehAdmin, podeEditar } from './ui/perfis.js';
+import { pode, ehAdmin, podeEditar } from './ui/perfis.js';
 
 const app = document.getElementById('app');
 const go = (hash) => { location.hash = hash; };
@@ -51,9 +51,9 @@ function casca(user, rota, atual, view) {
       h('nav', { 'aria-label': 'Menu' },
         MENU.filter(([, , , pode]) => !pode || pode(user)).map(([r, t, ic]) => item('a', ic, t, { href: `#/${r}`, 'aria-current': atual === r ? 'page' : null }))),
       h('div.who',
-        h('div.me', { title: local ? 'Modo local: books só neste navegador' : `${nome} · ${PERFIS[user.perfil]}` },
+        h('div.me', { title: local ? 'Modo local: books só neste navegador' : `${nome} · ${user.perfilNome}` },
           h('span.avatar', { 'aria-hidden': 'true' }, local ? 'L' : nome.trim()[0].toUpperCase()),
-          h('span.lbl', h('strong', local ? 'Modo local' : nome), h('span.muted', local ? 'só neste navegador' : PERFIS[user.perfil]))),
+          h('span.lbl', h('strong', local ? 'Modo local' : nome), h('span.muted', local ? 'só neste navegador' : user.perfilNome))),
         local ? null : [item('a', 'key', 'Trocar senha', { href: '#/senha', 'aria-current': rota === 'senha' ? 'page' : null }),
           item('button', 'power', 'Sair', { type: 'button', onclick: sair })],
       ),
@@ -87,7 +87,9 @@ async function render() {
     }
     else if (rota === 'editar' && id) {
       const motivo = sessionStorage.getItem(`destravar:${id}`); // só entra pelo botão "Destravar"
-      if (motivo && ehAdmin(user)) await criacao(view, { go, id, motivo });
+      // correção de book devolvido não pede motivo
+      if (podeEditar(user) && (await store.getBook(id))?.status === 'retorno') await criacao(view, { go, id });
+      else if (motivo && pode(user, 'destravar')) await criacao(view, { go, id, motivo });
       else go(`#/livro/${id}`);
     }
     else await acompanhamento(view, { go, user });

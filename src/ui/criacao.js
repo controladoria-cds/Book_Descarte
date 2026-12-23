@@ -2,8 +2,9 @@
 import { h, icon, toast } from './dom.js';
 import { docField, dropzone, field } from './widgets.js';
 import { importarJuntos } from './importar.js';
-import { novoBook, statusDe } from '../book/model.js';
+import { novoBook, statusDe, emParte2 } from '../book/model.js';
 import { slidePanel } from './slidepanel.js';
+import { listaErros } from './fluxo.js';
 import { editorFotos } from './editor.js';
 import { pintor } from './thumbs.js';
 import { diffParte1 } from '../book/historico.js';
@@ -36,6 +37,8 @@ export async function criacao(root, { go, id, motivo }) {
   p1.pedidos ||= [];
   p1.combos ||= [];
   const antes = id ? structuredClone(p1) : null;
+  const correcao = id && !motivo && book.status === 'retorno'; // devolvido pela Controladoria
+  const revisoes = book.revisoes || [];
   const historico = book.historico || [];
   let fotos = []; // [{n,titulo,fotos:[{id,w,h}],destino}]; blobs em `local` até "Gerar prévia"
   // id 'mem:N' -> bytes em memória; get() devolve um Blob novo (blobs grandes e antigos podem ser descartados pelo navegador)
@@ -66,11 +69,12 @@ export async function criacao(root, { go, id, motivo }) {
     Object.values(A).forEach((l) => l.forEach((r) => banco.add(r)));
     editorFotos({ book, banco: [...banco], paint, urlOf, onSave: () => { drawFotos(); drawDocs(); panel.update(); } });
   };
+  const salvarTxt = correcao ? 'Reenviar para análise' : id ? 'Salvar alterações' : 'Gerar prévia';
   const panel = slidePanel({
     book, paint,
     actions: h('div.pv-acts',
       h('button.btn.big', { type: 'button', onclick: editar }, 'Editar'),
-      h('button.btn.primary.big', { type: 'button', onclick: () => gerar() }, id ? 'Salvar alterações' : 'Gerar prévia')),
+      h('button.btn.primary.big', { type: 'button', onclick: () => gerar() }, salvarTxt)),
   });
   const aside = panel.el;
   const refresh = live;
@@ -215,9 +219,14 @@ export async function criacao(root, { go, id, motivo }) {
           r.id = id; // falha no meio: o que já subiu fica com id real, o resto tenta de novo
         }
       }
-      book.status = statusDe(book);
+      if (emParte2(book)) book.status = statusDe(book);
       book.title = `${p1.cd} ${p1.filial} · OE ${p1.oe}`;
-      if (id) {
+      if (correcao) {
+        const quem = (await store.getUser())?.email || 'modo local';
+        book.revisoes = [...revisoes, { tipo: 'corrigido', quando: new Date().toISOString(), quem, mudancas: diffParte1(antes, p1) }];
+        book.status = 'analise';
+        delete book.devolucao;
+      } else if (id) {
         const mudancas = diffParte1(antes, p1);
         if (!mudancas.length) { toast('Nada foi alterado.'); return go(`#/livro/${book.id}`); }
         const quem = (await store.getUser())?.email || 'modo local';
@@ -225,24 +234,24 @@ export async function criacao(root, { go, id, motivo }) {
       }
       await store.saveBook(book);
       if (id) sessionStorage.removeItem(`destravar:${id}`);
-      toast(id ? 'Parte 1 salva e travada de novo.' : 'Prévia criada. O book aguarda a parte 2.');
+      toast(correcao ? 'Book reenviado para a Controladoria.' : id ? 'Parte 1 salva e travada de novo.' : 'Book enviado para análise da Controladoria.');
       go(`#/livro/${book.id}`);
     } catch (e) {
       console.error(e);
       toast(e.message || String(e), true);
       aside.inert = false;
       btn.disabled = false;
-      btn.textContent = id ? 'Salvar alterações' : 'Gerar prévia';
+      btn.textContent = salvarTxt;
     }
   }
 
   root.replaceChildren(
     id
-      ? h('div.page-h', h('div', h('h1', `Parte 1 destravada · OE ${antes.oe || ''}`), h('p.muted', `Motivo: ${motivo}`)),
+      ? h('div.page-h', h('div', h('h1', `${correcao ? 'Correção do book' : 'Parte 1 destravada'} · OE ${antes.oe || ''}`), h('p.muted', correcao ? 'Ajuste o que a Controladoria marcou e reenvie.' : `Motivo: ${motivo}`)),
         h('a.btn', { href: `#/livro/${id}` }, 'Cancelar'))
       : h('div.page-h', h('h1', 'Novo book de descarte'), h('p.muted', 'Parte 1: procedimento inicial no CD.')),
     // reimportar o checklist duplicaria as fotos de um book salvo
-    h('div.two', h('div.main', id ? null : blocoChecklist, dados, docs, tabelas), aside),
+    h('div.two', h('div.main', ...[correcao && book.devolucao ? h('section.blk.fluxo', h('h2', 'O que corrigir'), listaErros(book.devolucao)) : null, id ? null : blocoChecklist, dados, docs, tabelas].filter(Boolean)), aside),
   );
   drawForm(); drawDocs(); drawTabelas(); panel.update();
 }

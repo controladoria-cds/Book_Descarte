@@ -1,7 +1,7 @@
 // Aba Acompanhamento: banco de books com filtro e progresso da parte 2.
 import { h, icon, toast } from './dom.js';
 import { store } from '../store/index.js';
-import { ehAdmin, podeEditar } from './perfis.js';
+import { pode, podeEditar } from './perfis.js';
 import { progressoP2, STATUS_TXT } from '../book/model.js';
 
 const FILTROS = [['todos', 'Todos'], ['aguardando', 'Aguardando'], ['completo', 'Completos']];
@@ -10,7 +10,8 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,
 export async function acompanhamento(root, { go, user }) {
   const cria = podeEditar(user);
   root.replaceChildren(h('p.muted', 'Carregando…'));
-  const admin = ehAdmin(user);
+  const admin = pode(user, 'excluir');
+  const noFiltro = (b, v) => v === 'todos' || (v === 'completo') === (b.status === 'completo');
   const livros = (await store.listBooks()).map((l) => l.data || l).filter((b) => b.part1);
   let filtro = 'todos';
   let busca = '';
@@ -21,11 +22,11 @@ export async function acompanhamento(root, { go, user }) {
       filtro = v;
       barra.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-pressed', b === e.currentTarget));
       draw();
-    } }, `${t} `, h('span.count', String(v === 'todos' ? livros.length : livros.filter((b) => b.status === v).length))))),
+    } }, `${t} `, h('span.count', String(livros.filter((b) => noFiltro(b, v)).length))))),
     h('input.search', { type: 'search', placeholder: 'Buscar por OE, filial, conferente…', 'aria-label': 'Buscar', oninput: (e) => { busca = norm(e.target.value); draw(); } }),
   );
 
-  // só aguardando pode ser excluído; completo nunca
+  // completo nunca é excluído
   async function excluir(b) {
     if (!confirm(`Excluir o book OE ${b.part1.oe || 'sem número'} (${b.part1.cd} · ${b.part1.filial})? Fotos, documentos e histórico são apagados e não voltam.`)) return;
     try {
@@ -37,7 +38,7 @@ export async function acompanhamento(root, { go, user }) {
 
   function draw() {
     const rows = livros
-      .filter((b) => filtro === 'todos' || b.status === filtro)
+      .filter((b) => noFiltro(b, filtro))
       .filter((b) => !busca || norm(`${b.part1.oe} ${b.part1.cd} ${b.part1.filial} ${b.part1.conferente} ${b.part1.data}`).includes(busca))
       .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
     if (!rows.length) {
@@ -54,10 +55,10 @@ export async function acompanhamento(root, { go, user }) {
           h('td', h('strong', `${b.part1.cd} · ${b.part1.filial}`)),
           h('td.num', b.part1.oe),
           h('td.num', b.part1.data),
-          h('td', b.status === 'completo' ? h('span.ok', icon('check', 15), STATUS_TXT.completo) : STATUS_TXT[b.status] || b.status),
+          h('td', b.status === 'completo' ? h('span.ok', icon('check', 15), STATUS_TXT.completo) : h(b.status === 'retorno' ? 'strong.err' : 'span', STATUS_TXT[b.status] || b.status)),
           h('td', h('div.prog', h('progress', { max: p.total, value: p.feitos }), h('span.num', `${p.feitos}/${p.total}`))),
           h('td.num.muted', b.updatedAt ? new Date(b.updatedAt).toLocaleDateString('pt-BR') : ''),
-          admin ? h('td', b.status !== 'aguardando' ? null : h('button.link.perigo', { type: 'button', 'aria-label': `Excluir book OE ${b.part1.oe}`, onclick: (e) => { e.stopPropagation(); excluir(b); } }, 'Excluir')) : null);
+          admin ? h('td', b.status === 'completo' ? null : h('button.link.perigo', { type: 'button', 'aria-label': `Excluir book OE ${b.part1.oe}`, onclick: (e) => { e.stopPropagation(); excluir(b); } }, 'Excluir')) : null);
       }))));
   }
 
