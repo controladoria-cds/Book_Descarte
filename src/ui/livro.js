@@ -1,11 +1,11 @@
 // Book aberto: Parte 1 travada (só leitura) + lançamento da Parte 2 + prévia/exportação.
 import { h, icon, download, toast } from './dom.js';
 import { dropzone, docField, field } from './widgets.js';
-import { importarJuntos } from './importar.js';
+import { importarJuntos, lerCdf } from './importar.js';
 import { pode } from './perfis.js';
 import { blocoFluxo, blocoRevisoes } from './fluxo.js';
 import { store } from '../store/index.js';
-import { statusDe, emParte2, STATUS_TXT, progressoP2 } from '../book/model.js';
+import { emParte2, STATUS_TXT, progressoP2, faltaP2 } from '../book/model.js';
 import { SECOES_P1, buildSlides } from '../book/slides.js';
 import { calcMemorial } from '../book/memorial.js';
 import { partesObs } from '../book/obs.js';
@@ -19,9 +19,9 @@ export async function livro(root, { go, id, user }) {
   const book = await store.getBook(id);
   if (!book) { root.replaceChildren(h('p', 'Book não encontrado.'), h('a', { href: '#/acompanhamento' }, 'Voltar')); return; }
   const parte2Aberta = emParte2(book);
-  const edita = pode(user, 'criar') && parte2Aberta && book.status !== 'completo'; // parte 2 só depois da assinatura; completo não muda
+  const edita = pode(user, 'criar') && ['aguardando', 'retorno2'].includes(book.status); // enviada para análise, trava
   // quem pode gravar algo no book nesta etapa (o banco confere de novo)
-  const grava = pode(user, 'destravar') || pode(user, ['analise', 'assinatura'].includes(book.status) ? 'analisar' : 'criar');
+  const grava = pode(user, 'destravar') || pode(user, ['analise', 'assinatura', 'analise2', 'assinatura2'].includes(book.status) ? 'analisar' : 'criar');
   const p1 = book.part1;
   const p2 = (book.part2 ||= { assets: {} });
   p2.assets ||= {};
@@ -30,8 +30,8 @@ export async function livro(root, { go, id, user }) {
   let t;
   let fila = Promise.resolve(); // um salvamento por vez: dois juntos dariam falso "alterado por outra pessoa"
   const salvar = () => {
-    if (parte2Aberta) book.status = statusDe(book);
     clearTimeout(t);
+    drawFluxo(); // o botão de enviar libera quando nada mais falta
     salvo.textContent = 'Salvando…';
     t = setTimeout(() => { fila = fila.then(async () => {
       try { await store.saveBook(book); salvo.textContent = 'Salvo'; drawHead(); drawFluxo(); drawMemorial(); drawSlides(); }
@@ -45,8 +45,9 @@ export async function livro(root, { go, id, user }) {
   const fluxo = h('div');
   let desenhado;
   const drawFluxo = () => {
-    if (desenhado === book.status) return;
-    desenhado = book.status;
+    const chave = `${book.status}|${faltaP2(book).map((i) => i.key)}`;
+    if (desenhado === chave) return;
+    desenhado = chave;
     const bloco = blocoFluxo({ book, user, mover, exclusao });
     fluxo.hidden = !bloco;
     fluxo.replaceChildren(...(bloco ? [bloco] : []));
@@ -139,7 +140,7 @@ export async function livro(root, { go, id, user }) {
       escolha,
     ].filter((x, i) => x && (edita || i === 0)));
   };
-  const D2 = (key, title, hint, assets = p2.assets, semLimpar) => docField({ bookId: book.id, assets, key, title, hint, onChange: salvar, locked: !edita, semLimpar });
+  const D2 = (key, title, hint, assets = p2.assets, semLimpar) => docField({ bookId: book.id, assets, key, title, hint, onChange: salvar, locked: !edita, semLimpar, aoEnviar: key === 'certificado' ? async (files, prog) => preencheCdf(await lerCdf(files, prog)) : undefined });
   const escolheDlg = (rows) => { // uma ou várias linhas: fica a da OE/carga deste book
     const meu = rows.filter((r) => (p1.oe && String(r.oe) === String(p1.oe)) || (p1.carga && String(r.carga) === String(p1.carga)));
     p2.dlg = (meu.length ? meu : rows)[0];
@@ -147,9 +148,18 @@ export async function livro(root, { go, id, user }) {
     salvar();
     drawDlg(meu.length > 1 ? meu : rows);
   };
+  const campos = {};
+  const legenda = () => { p2.legendaTicket = `MTR Nº ${p2.mtrNum || '—'} O CERTIFICADO DE DESTINAÇÃO FINAL Nº ${p2.certNum || '—'} É AJUSTADO A QUANTIDADE CONFORME O PESO LIQUIDO DA CARGA NA BALANÇA DO ATERRO. SOMANDO OS PESOS BRUTO DOS COMBOS.`; };
   const nums = () => {
-    const mk = (k, label) => field(label, h('input', { type: 'text', value: p2[k] || '', disabled: !edita, oninput: (e) => { p2[k] = e.target.value; p2.legendaTicket = `MTR Nº ${p2.mtrNum || '—'} O CERTIFICADO DE DESTINAÇÃO FINAL Nº ${p2.certNum || '—'} É AJUSTADO A QUANTIDADE CONFORME O PESO LIQUIDO DA CARGA NA BALANÇA DO ATERRO. SOMANDO OS PESOS BRUTO DOS COMBOS.`; salvar(); } }));
+    const mk = (k, label) => field(label, campos[k] = h('input', { type: 'text', value: p2[k] || '', disabled: !edita, oninput: (e) => { p2[k] = e.target.value; legenda(); salvar(); } }));
     return h('div.grid', mk('mtrNum', 'MTR nº (legenda do ticket)'), mk('certNum', 'Certificado de destinação nº'));
+  };
+  // o número do CDF lido do documento nunca sobrescreve o que a pessoa digitou
+  const preencheCdf = (cdf) => {
+    if (cdf && p2.certNum && cdf !== p2.certNum) return toast(`O documento traz o CDF ${cdf}, diferente do digitado. Confira.`, true);
+    if (!cdf || p2.certNum) return;
+    p2.certNum = campos.certNum.value = cdf;
+    legenda(); salvar(); toast(`CDF ${cdf} preenchido.`);
   };
   const faltaPend = ['veiculoBalanca', 'histExpedicao'].filter((k) => !(p1.assets[k] || []).length);
   const docs2 = h('div.docs');
@@ -160,15 +170,16 @@ export async function livro(root, { go, id, user }) {
     bookId: book.id, parte: 2,
     destinos: [['docsAssinados', 'Documentos assinados'], ['certificado', 'Certificado de destinação'], ['fotosDestino', 'Fotos no destino'], ['ticket', 'Ticket de pesagem'], ['rastreabilidade', 'Rastreabilidade']],
     onDlg: async (f) => escolheDlg(await parseDlg(f)),
-    onImport: (novos) => {
+    onImport: (novos, cdf) => {
       for (const [k, refs] of Object.entries(novos)) p2.assets[k] = [...(p2.assets[k] || []), ...refs];
-      drawDocs2(); salvar();
+      drawDocs2(); preencheCdf(cdf); salvar();
     },
-  }) : h('p.muted', 'Seu perfil não lança a parte 2.');
+  }) : h('p.muted', ['aguardando', 'retorno2'].includes(book.status) ? 'Seu perfil não lança a parte 2.' : 'Parte 2 enviada: somente leitura.');
+  const SITUACAO2 = { analise2: 'Aguardando Análise', retorno2: 'Retorno Logística', assinatura2: 'Aguardando Assinatura', completo: 'Aprovada' };
   const parte2 = !parte2Aberta
     ? h('section.blk.locked', h('h2', icon('lock', 16), 'Segunda Parte: Aguardando'), h('p.muted', 'Libera depois que o book for aprovado e a assinatura voltar.'))
     : h('section.blk',
-    h('h2', 'Parte 2 — documentos pós-descarte'),
+    h('h2', SITUACAO2[book.status] ? `Segunda Parte: ${SITUACAO2[book.status]}` : 'Parte 2 — documentos pós-descarte'),
     juntos,
     edita ? h('p.muted', 'Ou importe um por um.') : null,
     docs2,
@@ -180,14 +191,16 @@ export async function livro(root, { go, id, user }) {
 
   // ---- etapa do fluxo
   const mover = async (status, registro, devolucao) => {
+    if (root.querySelector('.dz.busy')) return toast('Aguarde o fim da importação.', true);
     root.inert = true;
     try {
+      clearTimeout(t); // o que está pendente vai junto nesta gravação
       await fila;
       const novo = { ...book, status, revisoes: [...(book.revisoes || []), registro] };
       if (devolucao) novo.devolucao = devolucao; else delete novo.devolucao;
       await store.saveBook(novo);
       toast(STATUS_TXT[status]);
-    } catch (e) { toast(e.message || String(e), true); }
+    } catch (e) { toast(e.message || String(e), true); root.inert = false; return salvar(); } // não perde o que estava por gravar
     root.inert = false;
     await livro(root, { go, id, user });
   };
@@ -195,6 +208,7 @@ export async function livro(root, { go, id, user }) {
   // pedido de exclusão de book completo
   const gravaPedido = async (pedido, msg) => {
     try {
+      clearTimeout(t);
       await fila;
       const novo = { ...book };
       if (pedido) novo.exclusao = pedido; else delete novo.exclusao;

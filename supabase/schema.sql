@@ -76,12 +76,17 @@ begin
   return new;
 end $$;
 drop trigger if exists books_updated_at on public.books;
+drop trigger if exists books_trava_p1 on public.books;
+-- antes a parte 2 completa ia direto para a assinatura final: esses voltam para passar pela Controladoria
+update public.books set status = 'aguardando', data = jsonb_set(data, '{status}', '"aguardando"')
+  where status = 'assinatura2' and not coalesce(data->'revisoes', '[]') @> '[{"tipo": "aprovado2"}]';
 create trigger books_updated_at before insert or update on public.books
 for each row execute function public.set_updated_at();
 
 -- Fluxo do book, tambem travado no banco:
 --   analise (Controladoria) -> retorno (Logistica corrige) -> analise -> assinatura
---   -> aguardando (parte 2) <-> assinatura2 (assinatura final) -> completo (nao muda mais)
+--   -> aguardando (parte 2) -> analise2 (Controladoria) -> retorno2 (Logistica corrige) -> analise2
+--   -> assinatura2 (assinatura final) -> completo (nao muda mais)
 -- A parte 1 so muda no retorno, nas pendencias do carregamento, ou num destravamento que grave
 -- uma entrada nova no historico com motivo. Historico e revisoes so crescem.
 create or replace function public.trava_parte1() returns trigger
@@ -89,8 +94,7 @@ language plpgsql as $$
 declare
   k text;
   n int;
-  mudou boolean := new.status is distinct from old.status
-    and not (old.status in ('aguardando', 'assinatura2') and new.status in ('aguardando', 'assinatura2'));
+  mudou boolean := new.status is distinct from old.status;
 begin
   foreach k in array array['historico', 'revisoes'] loop
     n := jsonb_array_length(coalesce(old.data->k, '[]'));
@@ -114,15 +118,15 @@ begin
        (old.status = 'analise' and new.status in ('retorno', 'assinatura') and public.pode('analisar'))
     or (old.status = 'retorno' and new.status = 'analise' and public.pode('criar'))
     or (old.status = 'assinatura' and new.status = 'aguardando' and public.pode('analisar'))
-    or (old.status in ('aguardando', 'assinatura2') and new.status in ('aguardando', 'assinatura2')
-        and (public.pode('criar') or public.pode('destravar')))
+    or (old.status in ('aguardando', 'retorno2') and new.status = 'analise2' and public.pode('criar'))
+    or (old.status = 'analise2' and new.status in ('retorno2', 'assinatura2') and public.pode('analisar'))
     or (old.status = 'assinatura2' and new.status = 'completo' and public.pode('analisar'))
   ) then
     raise exception 'Seu perfil nao pode mudar o book para esta etapa';
   end if;
   if new.status = old.status and not (
-       (old.status in ('analise', 'assinatura') and (public.pode('analisar') or public.pode('destravar')))
-    or (old.status in ('retorno', 'aguardando', 'assinatura2') and (public.pode('criar') or public.pode('destravar')))
+       (old.status in ('analise', 'assinatura', 'analise2', 'assinatura2') and (public.pode('analisar') or public.pode('destravar')))
+    or (old.status in ('retorno', 'aguardando', 'retorno2') and (public.pode('criar') or public.pode('destravar')))
     or (old.status = 'completo' and (public.pode('criar') or public.pode('analisar') or public.pode('destravar') or public.pode('excluir')))
   ) then
     raise exception 'Book em analise: aguarde a Controladoria';
@@ -134,9 +138,9 @@ begin
   ) then
     raise exception 'Seu perfil nao pede nem recusa a exclusao deste book';
   end if;
-  -- parte 2 so depois da assinatura
-  if old.status in ('analise', 'retorno', 'assinatura') and old.data->'part2' is distinct from new.data->'part2' then
-    raise exception 'Parte 2 so depois da assinatura';
+  -- parte 2 so depois da assinatura, e travada enquanto a Controladoria analisa ou assina
+  if old.status in ('analise', 'retorno', 'assinatura', 'analise2', 'assinatura2') and old.data->'part2' is distinct from new.data->'part2' then
+    raise exception 'Parte 2 travada nesta etapa';
   end if;
 
   -- completo so recebe o pedido de exclusao e o botao de slides informativos
@@ -154,7 +158,9 @@ begin
     end if;
   end if;
   if old.status = 'retorno' and public.pode('criar') then return new; end if;
-  if (old.data->'part1') - 'assets' is distinct from (new.data->'part1') - 'assets'
+  -- arquivo de pendencia so entra enquanto a parte 2 esta aberta
+  if (old.status not in ('aguardando', 'retorno2') and old.data->'part1'->'assets' is distinct from new.data->'part1'->'assets')
+     or (old.data->'part1') - 'assets' is distinct from (new.data->'part1') - 'assets'
      or (old.data->'part1'->'assets') - '{veiculoBalanca,histExpedicao}'::text[]
         is distinct from (new.data->'part1'->'assets') - '{veiculoBalanca,histExpedicao}'::text[]
      -- as duas pendencias so recebem arquivos; o que ja entrou nao sai sem destravar
@@ -205,7 +211,7 @@ begin
   if (select count(*) from public.books where status in ('assinatura2', 'completo')) >= maximo then
     raise exception 'Limite de % books finalizados: peca a exclusao de um antes de criar outro', maximo;
   end if;
-  if exists (select 1 from public.books where status in ('analise', 'retorno', 'assinatura', 'aguardando')
+  if exists (select 1 from public.books where status in ('analise', 'retorno', 'assinatura', 'aguardando', 'analise2', 'retorno2')
              and data->'part1'->>'filial' is not distinct from new.data->'part1'->>'filial') then
     raise exception 'A filial ja tem um book em andamento';
   end if;

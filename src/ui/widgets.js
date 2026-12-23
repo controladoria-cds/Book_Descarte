@@ -26,7 +26,7 @@ export function dropzone({ title, hint, accept = '.pdf,image/*', multiple = true
  * Bloco de documento: título + dropzone + contagem + limpar.
  * assets = objeto {key: [{id,w,h}]} que é mutado.
  */
-export function docField({ bookId, assets, key, title, hint, onChange, locked, semLimpar }) {
+export function docField({ bookId, assets, key, title, hint, onChange, locked, semLimpar, aoEnviar }) {
   const wrap = h('div.doc');
   const draw = () => {
     const n = (assets[key] || []).length;
@@ -39,8 +39,9 @@ export function docField({ bookId, assets, key, title, hint, onChange, locked, s
         onFiles: async (files, prog) => {
           const refs = await addFiles(bookId, files, prog);
           assets[key] = [...(assets[key] || []), ...refs];
-          draw();
           onChange?.();
+          // a área continua ocupada enquanto lê o documento: mover de etapa espera
+          try { await aoEnviar?.(files, prog); } finally { draw(); }
         },
       }),
       n && !locked && !semLimpar ? h('button.link', { type: 'button', onclick: () => { assets[key] = []; draw(); onChange?.(); } }, 'Limpar') : null,

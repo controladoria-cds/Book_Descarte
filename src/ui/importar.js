@@ -4,6 +4,7 @@ import { h, toast } from './dom.js';
 import { dropzone } from './widgets.js';
 import { lerPaginas } from '../parse/pdf.js';
 import { classificar } from '../parse/classify.js';
+import { acharCdf } from '../parse/cdf.js';
 import { abrirOcr, girarBlob } from '../parse/ocr.js';
 import { store } from '../store/index.js';
 
@@ -28,7 +29,7 @@ export function importarJuntos({ bookId, parte, destinos, onImport, onDlg }) {
       const itens = paginas.flatMap((p, i) => {
         const { destino, foto } = escolhas[i];
         const imgs = foto && p.fotos.length ? p.fotos : [p];
-        return imgs.map((im, j) => ({ blob: im.blob, w: im.w, h: im.h, destino, nome: `${p.arquivo} · pág. ${p.n}${imgs.length > 1 ? ` · foto ${j + 1}` : ''}` }));
+        return imgs.map((im, j) => ({ blob: im.blob, w: im.w, h: im.h, destino, texto: p.texto, nome: `${p.arquivo} · pág. ${p.n}${imgs.length > 1 ? ` · foto ${j + 1}` : ''}` }));
       });
       const ok = await revisar(itens, destinos);
       if (!ok) return;
@@ -37,7 +38,9 @@ export function importarJuntos({ bookId, parte, destinos, onImport, onDlg }) {
       const ids = await emParalelo(marcados, (it) => store.putAsset(bookId, it.blob, { name: it.nome, w: it.w, h: it.h }), (i, t) => prog(`Salvando ${i} de ${t}…`));
       marcados.forEach((it, i) => (novos[it.destino] ||= []).push({ id: ids[i], w: it.w, h: it.h }));
       const n = marcados.length;
-      onImport(novos);
+      // o número do CDF vem da página do certificado; se não estiver lá, de qualquer outra
+      const texto = (lista) => lista.map((p) => p.texto).join('\n'); // só o que a pessoa manteve na conferência
+      onImport(novos, parte === 2 ? acharCdf(texto(marcados.filter((x) => x.destino === 'certificado'))) || acharCdf(texto(marcados)) : '');
       toast(`${n} ${n === 1 ? 'página adicionada' : 'páginas adicionadas'}.`);
     },
   }));
@@ -61,6 +64,14 @@ async function reconhecer(paginas, prog) {
     console.error(e); // sem OCR a importação segue; o usuário escolhe o destino na conferência
     toast('Não consegui ler as páginas escaneadas. Confira o destino de cada uma.', true);
   } finally { await ocr?.fechar(); }
+}
+
+/** Importação de um documento só: lê os arquivos (com OCR se for escaneado) atrás do CDF. */
+export async function lerCdf(files, prog) {
+  const paginas = [];
+  for (const f of files) paginas.push(...(await lerPaginas(f, (i, n) => prog(`${f.name}: procurando o nº do CDF ${i}/${n}`))));
+  await reconhecer(paginas, prog);
+  return acharCdf(paginas.map((p) => p.texto).join('\n'));
 }
 
 function revisar(itens, destinos) {

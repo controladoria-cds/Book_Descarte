@@ -2,7 +2,7 @@
 import { h, icon, toast } from './dom.js';
 import { docField, dropzone, field } from './widgets.js';
 import { importarJuntos } from './importar.js';
-import { novoBook, statusDe, emParte2, bloqueioNovo } from '../book/model.js';
+import { novoBook, bloqueioNovo } from '../book/model.js';
 import { slidePanel } from './slidepanel.js';
 import { listaErros } from './fluxo.js';
 import { emParalelo } from '../book/paralelo.js';
@@ -222,7 +222,6 @@ export async function criacao(root, { go, id, motivo }) {
         local.delete(r.id);
         r.id = id; // falha no meio: o que já subiu fica com id real, o resto tenta de novo
       }, (i, n) => { btn.textContent = `Salvando fotos ${i} de ${n}…`; });
-      if (emParte2(book)) book.status = statusDe(book);
       book.title = `${p1.cd} ${p1.filial} · OE ${p1.oe}`;
       if (correcao) {
         const quem = (await store.getUser())?.email || 'modo local';
