@@ -1,16 +1,15 @@
 // Ponte entre arquivos do usuário, store e renderizadores.
 import { store } from '../store/index.js';
 import { fileToImages } from '../parse/pdf.js';
+import { emParalelo } from './paralelo.js';
 
 /** Envia arquivos (PDF vira 1 imagem por página) -> [{id,w,h}] */
 export async function addFiles(bookId, files, onProgress = () => {}) {
   const refs = [];
   for (const f of files) {
     const imgs = await fileToImages(f, (i, n) => onProgress(`${f.name}: página ${i}/${n}`));
-    for (const im of imgs) {
-      const id = await store.putAsset(bookId, im.blob, { name: f.name, w: im.w, h: im.h });
-      refs.push({ id, w: im.w, h: im.h });
-    }
+    refs.push(...await emParalelo(imgs, async (im) => ({ id: await store.putAsset(bookId, im.blob, { name: f.name, w: im.w, h: im.h }), w: im.w, h: im.h }),
+      (i, n) => onProgress(`${f.name}: salvando ${i} de ${n}`)));
   }
   return refs;
 }

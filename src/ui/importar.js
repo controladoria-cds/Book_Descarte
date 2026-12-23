@@ -1,4 +1,5 @@
 // Importação em lote: lê todos os arquivos, descobre cada página e pede conferência antes de adicionar.
+import { emParalelo } from '../book/paralelo.js';
 import { h, toast } from './dom.js';
 import { dropzone } from './widgets.js';
 import { lerPaginas } from '../parse/pdf.js';
@@ -32,12 +33,10 @@ export function importarJuntos({ bookId, parte, destinos, onImport, onDlg }) {
       const ok = await revisar(itens, destinos);
       if (!ok) return;
       const novos = {};
-      let n = 0;
-      for (const it of itens.filter((x) => x.destino)) {
-        prog(`Salvando ${++n}…`);
-        const id = await store.putAsset(bookId, it.blob, { name: it.nome, w: it.w, h: it.h });
-        (novos[it.destino] ||= []).push({ id, w: it.w, h: it.h });
-      }
+      const marcados = itens.filter((x) => x.destino);
+      const ids = await emParalelo(marcados, (it) => store.putAsset(bookId, it.blob, { name: it.nome, w: it.w, h: it.h }), (i, t) => prog(`Salvando ${i} de ${t}…`));
+      marcados.forEach((it, i) => (novos[it.destino] ||= []).push({ id: ids[i], w: it.w, h: it.h }));
+      const n = marcados.length;
       onImport(novos);
       toast(`${n} ${n === 1 ? 'página adicionada' : 'páginas adicionadas'}.`);
     },

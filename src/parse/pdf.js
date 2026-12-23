@@ -133,10 +133,10 @@ async function pageImages(page, min = 400) {
 }
 
 async function imageToBlob(img) {
-  const c = document.createElement('canvas');
+  let c = document.createElement('canvas');
   c.width = img.width;
   c.height = img.height;
-  const ctx = c.getContext('2d');
+  let ctx = c.getContext('2d');
   if (img.bitmap) ctx.drawImage(img.bitmap, 0, 0);
   else {
     const n = img.width * img.height;
@@ -146,6 +146,16 @@ async function imageToBlob(img) {
     else if (d.length === n * 3) for (let i = 0, j = 0; i < n; i++) { rgba[j++] = d[i * 3]; rgba[j++] = d[i * 3 + 1]; rgba[j++] = d[i * 3 + 2]; rgba[j++] = 255; }
     else for (let i = 0; i < n; i++) { rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = d[i]; rgba[i * 4 + 3] = 255; }
     ctx.putImageData(new ImageData(rgba, img.width, img.height), 0, 0);
+  }
+  // foto de celular vem enorme: reduz como as demais, para salvar rápido
+  const k = MAX / Math.max(c.width, c.height);
+  if (k < 1) {
+    const m = document.createElement('canvas');
+    m.width = Math.round(c.width * k);
+    m.height = Math.round(c.height * k);
+    ctx = m.getContext('2d');
+    ctx.drawImage(c, 0, 0, m.width, m.height);
+    c = m;
   }
   return { blob: await toBlob(c), w: c.width, h: c.height };
 }

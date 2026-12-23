@@ -5,6 +5,7 @@ import { importarJuntos } from './importar.js';
 import { novoBook, statusDe, emParte2 } from '../book/model.js';
 import { slidePanel } from './slidepanel.js';
 import { listaErros } from './fluxo.js';
+import { emParalelo } from '../book/paralelo.js';
 import { editorFotos } from './editor.js';
 import { pintor } from './thumbs.js';
 import { diffParte1 } from '../book/historico.js';
@@ -207,18 +208,15 @@ export async function criacao(root, { go, id, motivo }) {
     aside.inert = true; // sem edições durante o envio
     btn.textContent = 'Salvando fotos…';
     try {
-      for (const l of Object.values(A)) {
-        for (const r of l) {
-          if (!r.id.startsWith('mem:')) continue;
-          const nome = fotos.find((q) => q.fotos.includes(r))?.n;
-          const b0 = local.get(r.id);
-          if (!b0) throw new Error('Foto perdida: reimporte o checklist.');
-          const blob = b0;
-          const id = await store.putAsset(book.id, blob, { w: r.w, h: r.h, name: `checklist-${nome ?? 'foto'}` });
-          local.delete(r.id);
-          r.id = id; // falha no meio: o que já subiu fica com id real, o resto tenta de novo
-        }
-      }
+      const novas = [...new Set(Object.values(A).flat())].filter((r) => r.id.startsWith('mem:'));
+      await emParalelo(novas, async (r) => {
+        const nome = fotos.find((q) => q.fotos.includes(r))?.n;
+        const blob = local.get(r.id);
+        if (!blob) throw new Error('Foto perdida: reimporte o checklist.');
+        const id = await store.putAsset(book.id, blob, { w: r.w, h: r.h, name: `checklist-${nome ?? 'foto'}` });
+        local.delete(r.id);
+        r.id = id; // falha no meio: o que já subiu fica com id real, o resto tenta de novo
+      }, (i, n) => { btn.textContent = `Salvando fotos ${i} de ${n}…`; });
       if (emParte2(book)) book.status = statusDe(book);
       book.title = `${p1.cd} ${p1.filial} · OE ${p1.oe}`;
       if (correcao) {

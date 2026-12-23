@@ -8,3 +8,4 @@
 - `model.js` book novo, progresso da parte 2
 - `historico.js` o que mudou na parte 1 destravada
 - `checklists.json` textos fixos dos checklists
+- `paralelo.js`: envio de várias fotos ao mesmo tempo.
